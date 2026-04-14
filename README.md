@@ -16,32 +16,41 @@ The `Data Fetch` block acts as the primary ingestor, populating the `~/.pricewiz
 Both datasets are standardized into 96-column vectors representing 15-minute intervals. 
 
 * **ERSE Path:** `~/.pricewiz/erse.data` — Contains the tariff matrix (Valley, Peak, etc.).
+*      [V, V, V, V....NV, NV, NV, V, V]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
 * **OMIE Path:** `~/.pricewiz/omie.data` — Contains the calculated spot price annotations.
+*       [150.17, 144.42,.... 136.55, 132.65, 148.22]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
 
 The use of the `~/.pricewiz/` path ensures that all application-specific data remains within the user's scope while being accessible for high-frequency reads without the overhead of a database engine.
 
 Dataset format (erse.data)
 ```json
 {
-        "CICLO-DIARIO BI": {
+        "CICLO-SEMANAL BI": {
                 "WINTER": {
                         "WEEKDAY":["V", "NV"]
-                        "SATURDAY":
-                        "SUNDAY":
+                        "SATURDAY":["V", "NV"]
+                        "SUNDAY":["V", "NV"]
                 },
                 "SUMMER": {
-                        "WEEKDAY":
-                        "SATURDAY":
-                        "SUNDAY":
+                        "WEEKDAY":["V", "NV"]
+                        "SATURDAY":["V", "NV"]
+                        "SUNDAY":["V", "NV"]
                 }
         }
-        "CICLO-DIARIO TRI":
+        "CICLO-SEMANAL TRI": {
+                "WINTER": {
+                        "WEEKDAY":["V", "C", "P", "NV"]
+                        "SATURDAY":["V", "C", "P", "NV"]
+                        "SUNDAY":["V", "C", "P", "NV"]
+                },
+                "SUMM...
         ...
+        "CICLO-DIARIO BI": {...
 }    
 ```
 
 #### Logic Implementation (Mapping & Extraction)
-The system uses temporal mapping to resolve the current state. The seasonal and tariff type variables act as keys, while the time-of-day determines the vector index.
+The system uses temporal mapping to resolve the current state. The day, season, and tariff type variables act as keys, while the time-of-day determines the vector index.
 
 ```python
 # System state acquisition from the local path
@@ -68,7 +77,7 @@ Unlike the data flow, hardware and OS controls are handled via external process 
 - Hardware Control: Shell scripts or bash wrappers to adjust screen brightness and network interfaces.
 - Telemetry: Parsing bash output to retrieve Wi-Fi quality and status.
 
-The `Calculation` block streams a comprehensive JSON object to the `GUI`. This payload contains all required chart data always condenced in fixed 12-bars, to allow the `GUI` to switch scales instantly without requesting new calculations.
+The `Calculation` block streams a comprehensive JSON object to the `GUI`. This payload contains all required chart data always condenced in **fixed 12-bars**, to allow the `GUI` to switch scales instantly without requesting new calculations.
 
 ```json
 {
