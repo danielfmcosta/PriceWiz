@@ -3,14 +3,15 @@ from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout
 
 from views.price_window import PriceWindow
 
+from config import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
 
         self.setStyleSheet("background-color: black;")
-        self.setWindowTitle("PriceWiz")
-        self.resize(320, 240)
+        self.setWindowTitle(APP_NAME)
+        self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
 
         self._setup_ui()
 
@@ -29,27 +30,4 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.price_window, alignment=Qt.AlignCenter)
         layout.addStretch()
 
-        self.setMinimumSize(320, 240)
-
-class ScaledWidget(QWidget):
-    def __init__(self, child: QWidget):
-        super().__init__()
-        self.child = child
-        self.child.setParent(self)
-
-    def resizeEvent(self, event):
-        w = self.width()
-        h = self.height()
-
-        base_w = self.child.base_width
-        base_h = self.child.base_height
-
-        scale = min(w / base_w, h / base_h)
-
-        new_w = base_w * scale
-        new_h = base_h * scale
-
-        x = (w - new_w) / 2
-        y = (h - new_h) / 2
-
-        self.child.setGeometry(int(x), int(y), int(new_w), int(new_h))
+        self.setMinimumSize(WINDOW_WIDTH, WINDOW_HEIGHT)

@@ -3,6 +3,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from config import APP_NAME, FULLSCREEN
 from services.gui_controller import GUIController
 from views.main_window import MainWindow
 
@@ -17,16 +18,21 @@ def load_stylesheet(app: QApplication) -> None:
 
 def main() -> int:
     app = QApplication(sys.argv)
-    app.setApplicationName("PriceWiz")
+    app.setApplicationName(APP_NAME)
 
     load_stylesheet(app)
 
     window = MainWindow()
     controller = GUIController(window.price_window)
-    
-    window.show()
 
-    return app.exec()
+    if FULLSCREEN:
+        window.showFullScreen()
+    else:
+        window.show()
+
+    exit_code = app.exec()
+    controller.shutdown()
+    return exit_code
 
 
 if __name__ == "__main__":

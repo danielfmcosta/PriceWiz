@@ -2,39 +2,63 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject
 
+from config import (
+    AUTO_REQUEST_ON_CONNECT,
+    SOCKET_PATH,
+    SOCKET_TIMEOUT_SECONDS,
+    USE_MOCK_DATA_IF_SOCKET_FAILS,
+)
 from models.payload import PriceWindowPayload
+from services.socket_client import SocketClient
 from views.price_window import PriceWindow
 
 
 class GUIController(QObject):
-    """Connects GUI widgets with application data.
+    """Connects the GUI to data sources and user actions.
 
-    For now, this controller uses mock payload data so the GUI can be developed
-    independently from the real UNIX socket integration.
-
-    Later, the mock-loading path can be replaced by data received from the
-    Calculation block through socket_client.py.
+    Current behaviour:
+    - tries to connect to the UNIX socket
+    - if connection fails, optionally falls back to mock data
+    - applies payloads to the PriceWindow
     """
 
     def __init__(self, price_window: PriceWindow) -> None:
         super().__init__()
+
         self.price_window = price_window
         self.current_payload: PriceWindowPayload | None = None
 
-        self._connect_signals()
-        self.load_mock_payload()
+        self.socket_client = SocketClient(
+            socket_path=SOCKET_PATH,
+            timeout_seconds=SOCKET_TIMEOUT_SECONDS,
+        )
 
-    def _connect_signals(self) -> None:
+        self._connect_ui_signals()
+        self._connect_socket_signals()
+        self._initialize_data_source()
+
+    def _connect_ui_signals(self) -> None:
         """Connect button actions from the PriceWindow."""
         self.price_window.prev_button.clicked.connect(self._handle_prev)
         self.price_window.next_button.clicked.connect(self._handle_next)
         self.price_window.settings_button.clicked.connect(self._handle_settings)
 
-    def load_mock_payload(self) -> None:
-        """Load mock data into the GUI.
+    def _connect_socket_signals(self) -> None:
+        """Connect socket client signals to controller handlers."""
+        self.socket_client.connected.connect(self._handle_socket_connected)
+        self.socket_client.disconnected.connect(self._handle_socket_disconnected)
+        self.socket_client.error_occurred.connect(self._handle_socket_error)
+        self.socket_client.payload_received.connect(self._handle_socket_payload)
 
-        This keeps the GUI testable before the real socket protocol is ready.
-        """
+    def _initialize_data_source(self) -> None:
+        """Try socket first, optionally fallback to mock data."""
+        connected = self.socket_client.connect_to_server()
+
+        if not connected and USE_MOCK_DATA_IF_SOCKET_FAILS:
+            self.load_mock_payload()
+
+    def load_mock_payload(self) -> None:
+        """Load mock payload into the GUI."""
         payload = PriceWindowPayload.mock()
         self.apply_payload(payload)
 
@@ -48,25 +72,62 @@ class GUIController(QObject):
             upcoming_sub_label=payload.next_label_text,
         )
 
-    def _handle_prev(self) -> None:
-        """Handle PREV button click.
+    def _handle_socket_connected(self) -> None:
+        print(f"Connected to UNIX socket: {SOCKET_PATH}")
 
-        For now this is just a placeholder for future navigation or chart-scale
-        switching logic.
-        """
+        if AUTO_REQUEST_ON_CONNECT:
+            self.socket_client.send_request()
+
+    def _handle_socket_disconnected(self) -> None:
+        print("Socket disconnected.")
+
+    def _handle_socket_error(self, message: str) -> None:
+        print(f"Socket error: {message}")
+
+    def _handle_socket_payload(self, raw_payload: dict) -> None:
+        """Convert received dict to payload model and apply it."""
+        try:
+            payload = PriceWindowPayload.from_dict(raw_payload)
+            self.apply_payload(payload)
+        except (TypeError, ValueError) as exc:
+            print(f"Invalid payload received: {exc}")
+
+    def _handle_prev(self) -> None:
+        """Handle PREV button click."""
         print("PREV button clicked")
 
-    def _handle_next(self) -> None:
-        """Handle NEXT button click.
+        if self.socket_client.is_connected():
+            self.socket_client.send_request(
+                {
+                    "window": "price_window",
+                    "action": "prev",
+                }
+            )
 
-        For now this is just a placeholder for future navigation or chart-scale
-        switching logic.
-        """
+    def _handle_next(self) -> None:
+        """Handle NEXT button click."""
         print("NEXT button clicked")
 
-    def _handle_settings(self) -> None:
-        """Handle settings button click.
+        if self.socket_client.is_connected():
+            self.socket_client.send_request(
+                {
+                    "window": "price_window",
+                    "action": "next",
+                }
+            )
 
-        Later this can open a settings window or trigger a system-level action.
-        """
+    def _handle_settings(self) -> None:
+        """Handle settings button click."""
         print("SETTINGS button clicked")
+
+        if self.socket_client.is_connected():
+            self.socket_client.send_request(
+                {
+                    "window": "price_window",
+                    "action": "settings",
+                }
+            )
+
+    def shutdown(self) -> None:
+        """Gracefully stop controller resources."""
+        self.socket_client.disconnect_from_server()
