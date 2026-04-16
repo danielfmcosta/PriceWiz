@@ -1,9 +1,11 @@
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout
+from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget
 
 from views.price_window import PriceWindow
+from views.settings_window import SettingsWindow
 
 from config import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT
+
 
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
@@ -25,9 +27,17 @@ class MainWindow(QMainWindow):
         layout.setSpacing(0)
         central_widget.setLayout(layout)
 
+        self.stack = QStackedWidget()
+        self.stack.setStyleSheet("background-color: black;")
+
         self.price_window = PriceWindow()
+        self.settings_window = SettingsWindow()
+
+        self.stack.addWidget(self.price_window)
+        self.stack.addWidget(self.settings_window)
+
         layout.addStretch()
-        layout.addWidget(self.price_window, alignment=Qt.AlignCenter)
+        layout.addWidget(self.stack, alignment=Qt.AlignCenter)
         layout.addStretch()
 
         self.setMinimumSize(WINDOW_WIDTH, WINDOW_HEIGHT)

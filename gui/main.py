@@ -23,7 +23,7 @@ def main() -> int:
     load_stylesheet(app)
 
     window = MainWindow()
-    controller = GUIController(window.price_window)
+    controller = GUIController(window)
 
     if FULLSCREEN:
         window.showFullScreen()

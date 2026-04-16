@@ -10,22 +10,18 @@ from config import (
 )
 from models.payload import PriceWindowPayload
 from services.socket_client import SocketClient
-from views.price_window import PriceWindow
+from views.main_window import MainWindow
 
 
 class GUIController(QObject):
-    """Connects the GUI to data sources and user actions.
+    """Connects the GUI to data sources and user actions."""
 
-    Current behaviour:
-    - tries to connect to the UNIX socket
-    - if connection fails, optionally falls back to mock data
-    - applies payloads to the PriceWindow
-    """
-
-    def __init__(self, price_window: PriceWindow) -> None:
+    def __init__(self, main_window: MainWindow) -> None:
         super().__init__()
 
-        self.price_window = price_window
+        self.main_window = main_window
+        self.price_window = main_window.price_window
+        self.settings_window = main_window.settings_window
         self.current_payload: PriceWindowPayload | None = None
 
         self.socket_client = SocketClient(
@@ -38,10 +34,12 @@ class GUIController(QObject):
         self._initialize_data_source()
 
     def _connect_ui_signals(self) -> None:
-        """Connect button actions from the PriceWindow."""
+        """Connect button actions from the GUI."""
         self.price_window.prev_button.clicked.connect(self._handle_prev)
         self.price_window.next_button.clicked.connect(self._handle_next)
         self.price_window.settings_button.clicked.connect(self._handle_settings)
+
+        self.settings_window.back_button.clicked.connect(self._handle_back)
 
     def _connect_socket_signals(self) -> None:
         """Connect socket client signals to controller handlers."""
@@ -119,6 +117,7 @@ class GUIController(QObject):
     def _handle_settings(self) -> None:
         """Handle settings button click."""
         print("SETTINGS button clicked")
+        self.main_window.stack.setCurrentWidget(self.settings_window)
 
         if self.socket_client.is_connected():
             self.socket_client.send_request(
@@ -127,6 +126,11 @@ class GUIController(QObject):
                     "action": "settings",
                 }
             )
+
+    def _handle_back(self) -> None:
+        """Handle back button click from settings."""
+        print("BACK button clicked")
+        self.main_window.stack.setCurrentWidget(self.price_window)
 
     def shutdown(self) -> None:
         """Gracefully stop controller resources."""
