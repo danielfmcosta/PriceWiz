@@ -3,6 +3,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 
+from services.gui_controller import GUIController
 from views.main_window import MainWindow
 
 
@@ -21,6 +22,8 @@ def main() -> int:
     load_stylesheet(app)
 
     window = MainWindow()
+    controller = GUIController(window.price_window)
+    
     window.show()
 
     return app.exec()
