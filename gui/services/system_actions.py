@@ -1,4 +1,6 @@
 import os
+import subprocess
+
 from models.app_state import AppState
 
 
@@ -6,7 +8,7 @@ class SystemActions:
     def __init__(self, app_state: AppState) -> None:
         self.app_state = app_state
 
-        # detectar backlight automaticamente
+        # Detectar backlight automaticamente
         self.backlight_path = self._detect_backlight_path()
 
     # ---------------- AUDIO ----------------
@@ -79,3 +81,57 @@ class SystemActions:
 
     def decrease_brightness(self, step: int = 10) -> int:
         return self.set_brightness(self.get_brightness() - step)
+
+    # ---------------- WIFI ----------------
+
+    def is_wifi_enabled(self) -> bool:
+        try:
+            result = subprocess.run(
+                ["nmcli", "radio", "wifi"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return result.stdout.strip().lower() == "enabled"
+        except Exception:
+            return False
+
+    def toggle_wifi(self) -> bool:
+        enabled = self.is_wifi_enabled()
+
+        try:
+            if enabled:
+                subprocess.run(
+                    ["nmcli", "radio", "wifi", "off"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+            else:
+                subprocess.run(
+                    ["nmcli", "radio", "wifi", "on"],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+        except Exception as exc:
+            print(f"Wi-Fi toggle error: {exc}")
+
+        return self.is_wifi_enabled()
+
+    def get_current_wifi_ssid(self) -> str:
+        try:
+            result = subprocess.run(
+                ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            for line in result.stdout.splitlines():
+                if line.startswith("yes:"):
+                    return line.split(":", 1)[1].strip()
+
+            return ""
+        except Exception:
+            return ""

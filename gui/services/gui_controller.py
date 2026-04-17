@@ -23,6 +23,7 @@ class GUIController(QObject):
         self.price_window = main_window.price_window
         self.settings_window = main_window.settings_window
         self.brightness_window = main_window.brightness_window
+        self.wifi_window = main_window.wifi_window
         self.current_payload: PriceWindowPayload | None = None
 
         self.socket_client = SocketClient(
@@ -42,8 +43,12 @@ class GUIController(QObject):
 
         self.settings_window.back_button.clicked.connect(self._handle_back_to_price)
         self.settings_window.display_button.clicked.connect(self._handle_brightness)
+        self.settings_window.wifi_button.clicked.connect(self._handle_wifi)
 
         self.brightness_window.back_button.clicked.connect(self._handle_back_to_settings)
+
+        self.wifi_window.back_button.clicked.connect(self._handle_back_to_settings)
+        self.wifi_window.refresh_button.clicked.connect(self._handle_wifi_refresh)
 
     def _connect_socket_signals(self) -> None:
         """Connect socket client signals to controller handlers."""
@@ -95,7 +100,6 @@ class GUIController(QObject):
             print(f"Invalid payload received: {exc}")
 
     def _handle_prev(self) -> None:
-        """Handle PREV button click."""
         print("PREV button clicked")
 
         if self.socket_client.is_connected():
@@ -107,7 +111,6 @@ class GUIController(QObject):
             )
 
     def _handle_next(self) -> None:
-        """Handle NEXT button click."""
         print("NEXT button clicked")
 
         if self.socket_client.is_connected():
@@ -119,7 +122,6 @@ class GUIController(QObject):
             )
 
     def _handle_settings(self) -> None:
-        """Handle settings button click."""
         print("SETTINGS button clicked")
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
@@ -132,20 +134,25 @@ class GUIController(QObject):
             )
 
     def _handle_back_to_price(self) -> None:
-        """Handle back button click from settings."""
         print("BACK TO PRICE clicked")
         self.main_window.stack.setCurrentWidget(self.price_window)
 
     def _handle_brightness(self) -> None:
-        """Open brightness window."""
         print("BRIGHTNESS button clicked")
         self.main_window.stack.setCurrentWidget(self.brightness_window)
 
+    def _handle_wifi(self) -> None:
+        print("WIFI button clicked")
+        self.wifi_window.refresh_wifi_status()
+        self.main_window.stack.setCurrentWidget(self.wifi_window)
+
+    def _handle_wifi_refresh(self) -> None:
+        print("WIFI REFRESH clicked")
+        self.wifi_window.refresh_wifi_status()
+
     def _handle_back_to_settings(self) -> None:
-        """Handle back button click from brightness."""
         print("BACK TO SETTINGS clicked")
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
     def shutdown(self) -> None:
-        """Gracefully stop controller resources."""
         self.socket_client.disconnect_from_server()

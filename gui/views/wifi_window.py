@@ -1,0 +1,131 @@
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+)
+
+from views.price_window import WifiIcon, BatteryIcon
+from services.system_actions import SystemActions
+
+
+class WifiWindow(QWidget):
+    def __init__(self, system_actions: SystemActions) -> None:
+        super().__init__()
+
+        self.system_actions = system_actions
+
+        self.setFixedSize(320, 240)
+        self.setObjectName("wifiWindow")
+
+        self._setup_ui()
+        self.refresh_wifi_status()
+
+    def _setup_ui(self) -> None:
+        self.setStyleSheet("background-color: black;")
+
+        main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(12, 6, 12, 10)
+        main_layout.setSpacing(0)
+        self.setLayout(main_layout)
+
+        top_bar = self._build_top_bar()
+        main_layout.addLayout(top_bar)
+
+        main_layout.addSpacing(18)
+
+        self.status_label = QLabel("")
+        self.status_label.setAlignment(Qt.AlignCenter)
+        self.status_label.setStyleSheet("color: white; background: transparent;")
+        self.status_label.setFont(QFont("Arial", 18, QFont.Bold))
+        main_layout.addWidget(self.status_label)
+
+        main_layout.addSpacing(6)
+
+        self.ssid_label = QLabel("")
+        self.ssid_label.setAlignment(Qt.AlignCenter)
+        self.ssid_label.setStyleSheet("color: #cfcfcf; background: transparent;")
+        self.ssid_label.setFont(QFont("Arial", 11))
+        self.ssid_label.setWordWrap(True)
+        main_layout.addWidget(self.ssid_label)
+
+        main_layout.addSpacing(20)
+
+        self.toggle_button = self._create_menu_button("")
+        self.toggle_button.clicked.connect(self._toggle_wifi)
+        main_layout.addWidget(self.toggle_button, alignment=Qt.AlignHCenter)
+
+        main_layout.addSpacing(8)
+
+        self.refresh_button = self._create_menu_button("Refresh Status")
+        self.refresh_button.clicked.connect(self.refresh_wifi_status)
+        main_layout.addWidget(self.refresh_button, alignment=Qt.AlignHCenter)
+
+        main_layout.addSpacing(8)
+
+        self.back_button = self._create_menu_button("Exit / Back")
+        main_layout.addWidget(self.back_button, alignment=Qt.AlignHCenter)
+
+        main_layout.addStretch()
+
+    def _build_top_bar(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+
+        self.wifi_icon = WifiIcon()
+        self.battery_icon = BatteryIcon()
+
+        layout.addWidget(self.wifi_icon, alignment=Qt.AlignLeft | Qt.AlignTop)
+        layout.addWidget(self.battery_icon, alignment=Qt.AlignLeft | Qt.AlignTop)
+        layout.addStretch()
+
+        return layout
+
+    def _create_menu_button(self, text: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFixedSize(280, 34)
+        button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #cfcfcf;
+                color: #2b2b2b;
+                border: none;
+                border-radius: 0px;
+                font-size: 12px;
+                font-weight: 500;
+                text-align: center;
+            }
+            QPushButton:hover {
+                background-color: #cfcfcf;
+            }
+            QPushButton:pressed {
+                background-color: #bdbdbd;
+            }
+            """
+        )
+        return button
+
+    def _toggle_wifi(self) -> None:
+        self.system_actions.toggle_wifi()
+        self.refresh_wifi_status()
+
+    def refresh_wifi_status(self) -> None:
+        wifi_enabled = self.system_actions.is_wifi_enabled()
+        current_ssid = self.system_actions.get_current_wifi_ssid()
+
+        if wifi_enabled:
+            self.status_label.setText("Wi-Fi: ON")
+            self.toggle_button.setText("Turn Wi-Fi OFF")
+        else:
+            self.status_label.setText("Wi-Fi: OFF")
+            self.toggle_button.setText("Turn Wi-Fi ON")
+
+        if current_ssid:
+            self.ssid_label.setText(f"Connected to: {current_ssid}")
+        else:
+            self.ssid_label.setText("Not connected")
