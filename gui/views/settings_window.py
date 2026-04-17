@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
-from views.price_window import WifiIcon, BatteryIcon
+from views.components.top_bar import WifiIcon, BatteryIcon
 from services.system_actions import SystemActions
 
 
