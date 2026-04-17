@@ -5,11 +5,14 @@ from views.price_window import PriceWindow
 from views.settings_window import SettingsWindow
 
 from config import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT
+from services.system_actions import SystemActions
 
 
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, system_actions: SystemActions) -> None:
         super().__init__()
+
+        self.system_actions = system_actions
 
         self.setStyleSheet("background-color: black;")
         self.setWindowTitle(APP_NAME)
@@ -31,7 +34,7 @@ class MainWindow(QMainWindow):
         self.stack.setStyleSheet("background-color: black;")
 
         self.price_window = PriceWindow()
-        self.settings_window = SettingsWindow()
+        self.settings_window = SettingsWindow(self.system_actions)
 
         self.stack.addWidget(self.price_window)
         self.stack.addWidget(self.settings_window)

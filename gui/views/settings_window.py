@@ -9,14 +9,18 @@ from PySide6.QtWidgets import (
 )
 
 from views.price_window import WifiIcon, BatteryIcon
+from services.system_actions import SystemActions
 
 
 class SettingsWindow(QWidget):
-    def __init__(self) -> None:
+    def __init__(self, system_actions: SystemActions) -> None:
         super().__init__()
+
+        self.system_actions = system_actions
 
         self.setFixedSize(320, 240)
         self.setObjectName("settingsWindow")
+
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -40,8 +44,11 @@ class SettingsWindow(QWidget):
 
         self.wifi_button = self._create_menu_button("Wi-Fi Setup")
         self.display_button = self._create_menu_button("Display && Brightness")
-        self.audio_button = self._create_menu_button("Audio Alerts: ON")
+        self.audio_button = self._create_menu_button("")
         self.back_button = self._create_menu_button("Exit / Back")
+
+        self._update_audio_button_text()
+        self.audio_button.clicked.connect(self._toggle_audio_alerts)
 
         main_layout.addWidget(self.wifi_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.display_button, alignment=Qt.AlignHCenter)
@@ -86,3 +93,13 @@ class SettingsWindow(QWidget):
             """
         )
         return button
+
+    def _toggle_audio_alerts(self) -> None:
+        self.system_actions.toggle_audio_alerts()
+        self._update_audio_button_text()
+
+    def _update_audio_button_text(self) -> None:
+        if self.system_actions.is_audio_alerts_enabled():
+            self.audio_button.setText("Audio Alerts: ON")
+        else:
+            self.audio_button.setText("Audio Alerts: OFF")
