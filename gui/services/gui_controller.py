@@ -22,6 +22,7 @@ class GUIController(QObject):
         self.main_window = main_window
         self.price_window = main_window.price_window
         self.settings_window = main_window.settings_window
+        self.brightness_window = main_window.brightness_window
         self.current_payload: PriceWindowPayload | None = None
 
         self.socket_client = SocketClient(
@@ -39,7 +40,10 @@ class GUIController(QObject):
         self.price_window.next_button.clicked.connect(self._handle_next)
         self.price_window.settings_button.clicked.connect(self._handle_settings)
 
-        self.settings_window.back_button.clicked.connect(self._handle_back)
+        self.settings_window.back_button.clicked.connect(self._handle_back_to_price)
+        self.settings_window.display_button.clicked.connect(self._handle_brightness)
+
+        self.brightness_window.back_button.clicked.connect(self._handle_back_to_settings)
 
     def _connect_socket_signals(self) -> None:
         """Connect socket client signals to controller handlers."""
@@ -127,10 +131,20 @@ class GUIController(QObject):
                 }
             )
 
-    def _handle_back(self) -> None:
+    def _handle_back_to_price(self) -> None:
         """Handle back button click from settings."""
-        print("BACK button clicked")
+        print("BACK TO PRICE clicked")
         self.main_window.stack.setCurrentWidget(self.price_window)
+
+    def _handle_brightness(self) -> None:
+        """Open brightness window."""
+        print("BRIGHTNESS button clicked")
+        self.main_window.stack.setCurrentWidget(self.brightness_window)
+
+    def _handle_back_to_settings(self) -> None:
+        """Handle back button click from brightness."""
+        print("BACK TO SETTINGS clicked")
+        self.main_window.stack.setCurrentWidget(self.settings_window)
 
     def shutdown(self) -> None:
         """Gracefully stop controller resources."""

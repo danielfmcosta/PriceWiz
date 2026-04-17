@@ -3,6 +3,7 @@ from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget
 
 from views.price_window import PriceWindow
 from views.settings_window import SettingsWindow
+from views.brightness_window import BrightnessWindow
 
 from config import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT
 from services.system_actions import SystemActions
@@ -35,9 +36,11 @@ class MainWindow(QMainWindow):
 
         self.price_window = PriceWindow()
         self.settings_window = SettingsWindow(self.system_actions)
+        self.brightness_window = BrightnessWindow(self.system_actions)
 
         self.stack.addWidget(self.price_window)
         self.stack.addWidget(self.settings_window)
+        self.stack.addWidget(self.brightness_window)
 
         layout.addStretch()
         layout.addWidget(self.stack, alignment=Qt.AlignCenter)
