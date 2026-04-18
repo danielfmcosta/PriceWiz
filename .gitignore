@@ -1,5 +1,6 @@
 # Virtual environment
 venv/
+.env/
 
 # Python cache
 __pycache__/
@@ -13,6 +14,9 @@ __pycache__/
 # OS files
 .DS_Store
 Thumbs.db
+
+#PriceWiz runtime (local simulation storage)
+~/.pricewiz/
 
 # Environment variables
 .env
