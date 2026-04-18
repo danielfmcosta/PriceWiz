@@ -21,10 +21,13 @@ class GUIController(QObject):
 
         self.main_window = main_window
         self.price_window = main_window.price_window
+        self.time_series_window = main_window.time_series_window
         self.settings_window = main_window.settings_window
         self.brightness_window = main_window.brightness_window
         self.wifi_window = main_window.wifi_window
+
         self.current_payload: PriceWindowPayload | None = None
+        self.current_forecast_range = "24h"
 
         self.socket_client = SocketClient(
             socket_path=SOCKET_PATH,
@@ -40,6 +43,12 @@ class GUIController(QObject):
         self.price_window.prev_button.clicked.connect(self._handle_prev)
         self.price_window.next_button.clicked.connect(self._handle_next)
         self.price_window.settings_button.clicked.connect(self._handle_settings)
+
+        self.time_series_window.prev_button.clicked.connect(self._handle_back_to_price)
+        self.time_series_window.next_button.clicked.connect(self._handle_forecast_next)
+        self.time_series_window.range_dropdown.currentTextChanged.connect(
+            self._handle_forecast_range_changed
+        )
 
         self.settings_window.back_button.clicked.connect(self._handle_back_to_price)
         self.settings_window.display_button.clicked.connect(self._handle_brightness)
@@ -70,7 +79,7 @@ class GUIController(QObject):
         self.apply_payload(payload)
 
     def apply_payload(self, payload: PriceWindowPayload) -> None:
-        """Apply a payload to the PriceWindow."""
+        """Apply a payload to all windows that depend on price data."""
         self.current_payload = payload
 
         self.price_window.update_price_window(
@@ -78,6 +87,30 @@ class GUIController(QObject):
             current_erse_color=payload.circle_color_name,
             upcoming_sub_label=payload.next_label_text,
         )
+
+        self._update_time_series_window()
+
+    def _update_time_series_window(self) -> None:
+        if self.current_payload is None:
+            return
+
+        range_map = {
+            "3h": self.current_payload.barchart3,
+            "6h": self.current_payload.barchart6,
+            "12h": self.current_payload.barchart12,
+            "18h": self.current_payload.barchart18,
+            "24h": self.current_payload.barchart24,
+        }
+
+        bars = range_map.get(self.current_forecast_range, self.current_payload.barchart24)
+
+        self.time_series_window.update_chart(
+            bars=bars,
+            range_text=self.current_forecast_range,
+        )
+
+        if self.time_series_window.range_dropdown.currentText() != self.current_forecast_range:
+            self.time_series_window.range_dropdown.setCurrentText(self.current_forecast_range)
 
     def _handle_socket_connected(self) -> None:
         print(f"Connected to UNIX socket: {SOCKET_PATH}")
@@ -112,6 +145,8 @@ class GUIController(QObject):
 
     def _handle_next(self) -> None:
         print("NEXT button clicked")
+        self._update_time_series_window()
+        self.main_window.stack.setCurrentWidget(self.time_series_window)
 
         if self.socket_client.is_connected():
             self.socket_client.send_request(
@@ -120,6 +155,13 @@ class GUIController(QObject):
                     "action": "next",
                 }
             )
+
+    def _handle_forecast_next(self) -> None:
+        print("FORECAST NEXT button clicked")
+
+    def _handle_forecast_range_changed(self, selected_range: str) -> None:
+        self.current_forecast_range = selected_range
+        self._update_time_series_window()
 
     def _handle_settings(self) -> None:
         print("SETTINGS button clicked")
