@@ -1,4 +1,4 @@
 ### Calculation module
 
-Luis Fundevila
+Developer: Luis Fundevila
 
