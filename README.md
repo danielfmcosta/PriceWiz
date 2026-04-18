@@ -27,21 +27,21 @@ Dataset format (erse.data)
 {
         "CICLO-SEMANAL BI": {
                 "WINTER": {
-                        "WEEKDAY":["V", "NV"]
-                        "SATURDAY":["V", "NV"]
-                        "SUNDAY":["V", "NV"]
+                        "WEEKDAY":["V", "NV", ..., "V"]
+                        "SATURDAY":["V", "NV"..., "V"]
+                        "SUNDAY":["V", "NV"..., "V"]
                 },
                 "SUMMER": {
-                        "WEEKDAY":["V", "NV"]
-                        "SATURDAY":["V", "NV"]
-                        "SUNDAY":["V", "NV"]
+                        "WEEKDAY":["V", "NV"..., "V"]
+                        "SATURDAY":["V", "NV"..., "V"]
+                        "SUNDAY":["V", "NV"..., "V"]
                 }
         }
         "CICLO-SEMANAL TRI": {
                 "WINTER": {
-                        "WEEKDAY":["V", "C", "P", "NV"]
-                        "SATURDAY":["V", "C", "P", "NV"]
-                        "SUNDAY":["V", "C", "P", "NV"]
+                        "WEEKDAY":["V", "C", "P", "NV"..., "V"]
+                        "SATURDAY":["V", "C", "P", "NV"..., "V"]
+                        "SUNDAY":["V", "C", "P", "NV"..., "V"]
                 },
                 "SUMM":...
         ...
