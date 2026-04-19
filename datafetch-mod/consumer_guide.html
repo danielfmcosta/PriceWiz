@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PriceWiz data-fetch — consumer guide</title>
+<style>
+:root {
+  --fg: #1f2328;
+  --fg-muted: #656d76;
+  --bg: #ffffff;
+  --bg-code: #f6f8fa;
+  --bg-code-block: #f6f8fa;
+  --border: #d0d7de;
+  --border-muted: #d8dee4;
+  --link: #0969da;
+  --accent: #0f6e56;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: #e6edf3;
+    --fg-muted: #8b949e;
+    --bg: #0d1117;
+    --bg-code: #161b22;
+    --bg-code-block: #161b22;
+    --border: #30363d;
+    --border-muted: #21262d;
+    --link: #58a6ff;
+    --accent: #5dcaa5;
+  }
+}
+* { box-sizing: border-box; }
+html { font-size: 16px; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.6;
+  color: var(--fg);
+  background: var(--bg);
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 2.5rem 1.5rem 5rem;
+}
+h1, h2, h3, h4 {
+  margin: 2rem 0 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+h1 { font-size: 2rem; padding-bottom: 0.3em; border-bottom: 1px solid var(--border); }
+h2 { font-size: 1.5rem; padding-bottom: 0.3em; border-bottom: 1px solid var(--border-muted); margin-top: 2.5rem; }
+h3 { font-size: 1.2rem; color: var(--fg); }
+h4 { font-size: 1.05rem; color: var(--fg-muted); }
+p, ul, ol { margin: 0.75rem 0; }
+a { color: var(--link); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code {
+  font-family: "SF Mono", "Menlo", "Monaco", "Consolas", "Liberation Mono", monospace;
+  font-size: 0.875em;
+  padding: 0.15em 0.35em;
+  background: var(--bg-code);
+  border-radius: 4px;
+  color: var(--accent);
+}
+pre {
+  background: var(--bg-code-block);
+  border-radius: 6px;
+  padding: 1rem 1.1rem;
+  overflow-x: auto;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  margin: 1rem 0;
+}
+pre code {
+  padding: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 1em;
+}
+table {
+  border-collapse: collapse;
+  margin: 1rem 0;
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+th, td {
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.85rem;
+  text-align: left;
+  vertical-align: top;
+}
+th {
+  background: var(--bg-code);
+  font-weight: 600;
+}
+tr:nth-child(2n) td { background: var(--bg-code); }
+blockquote {
+  margin: 1rem 0;
+  padding: 0.25rem 1rem;
+  border-left: 3px solid var(--border);
+  color: var(--fg-muted);
+}
+ul, ol { padding-left: 1.75rem; }
+li { margin: 0.2rem 0; }
+li > p { margin: 0.2rem 0; }
+hr { border: none; border-top: 1px solid var(--border); margin: 2rem 0; }
+strong { font-weight: 600; }
+em { font-style: italic; }
+/* subtle header anchor for navigation */
+h1:first-of-type { margin-top: 0; }
+/* footer */
+.doc-footer {
+  margin-top: 4rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--border-muted);
+  font-size: 0.82rem;
+  color: var(--fg-muted);
+}
+</style>
+</head>
+<body>
+<h1>PriceWiz data-fetch — consumer guide</h1>
+<p>You're writing the calculation block, the GUI, or anything else that needs<br>
+OMIE spot prices or ERSE tariff labels. This is the short version.</p>
+<h2>Where the data lives</h2>
+<pre><code>~/.pricewiz/erse.data         ERSE tariff matrix
+~/.pricewiz/omie.data         OMIE spot prices for today (flat)
+~/.pricewiz/omie_multi.data   OMIE for today + next N days (with availability)
+</code></pre>
+<p>Files are written atomically. If the file exists, it's complete — never<br>
+partial. You can read at any time without coordination.</p>
+<h2>erse.data</h2>
+<pre><code class="language-python">import json
+erse = json.load(open(&quot;/home/you/.pricewiz/erse.data&quot;))
+
+# Schema: erse[cycle][season][day_type] -&gt; list of 96 strings
+vec = erse[&quot;CICLO-SEMANAL TRI&quot;][&quot;WINTER&quot;][&quot;WEEKDAY&quot;]
+#       tariff cycle               season    day type
+
+len(vec)    # 96 — one label per 15-minute slot (slot 0 = 00:00, slot 95 = 23:45)
+vec[38]     # &quot;P&quot;  (the slot covering 09:30-09:45 on a winter weekday)
+</code></pre>
+<p>Keys:</p>
+<table>
+<thead>
+<tr>
+<th>Level</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>cycle</td>
+<td><code>"CICLO-DIARIO BI"</code>, <code>"CICLO-DIARIO TRI"</code>, <code>"CICLO-SEMANAL BI"</code>, <code>"CICLO-SEMANAL TRI"</code></td>
+</tr>
+<tr>
+<td>season</td>
+<td><code>"WINTER"</code>, <code>"SUMMER"</code></td>
+</tr>
+<tr>
+<td>day_type</td>
+<td><code>"WEEKDAY"</code>, <code>"SATURDAY"</code>, <code>"SUNDAY"</code></td>
+</tr>
+<tr>
+<td>label</td>
+<td><code>"V"</code> (Vazio) or <code>"NV"</code> (Fora de Vazio) for BI cycles; <code>"V"</code>, <code>"C"</code> (Cheias), <code>"P"</code> (Ponta) for TRI cycles</td>
+</tr>
+</tbody>
+</table>
+<h2>omie.data</h2>
+<pre><code class="language-python">omie = json.load(open(&quot;/home/you/.pricewiz/omie.data&quot;))
+# list[float] of length 96 — EUR/MWh, one per 15-min slot, current day
+omie[38]    # 132.65  (price for the 09:30-09:45 slot today)
+</code></pre>
+<p>The hourly OMIE data is expanded ×4 into quarter-hour slots — four<br>
+consecutive slots in this array always share the same value.</p>
+<h2>omie_multi.data</h2>
+<p>Use this if you need tomorrow's prices (for a "next peak at HH:MM" label,<br>
+forward bar-chart, etc.):</p>
+<pre><code class="language-python">multi = json.load(open(&quot;/home/you/.pricewiz/omie_multi.data&quot;))
+# [
+#   {&quot;date&quot;: &quot;2026-04-19&quot;, &quot;data&quot;: &quot;available&quot;,     &quot;values&quot;: [...96 floats...]},
+#   {&quot;date&quot;: &quot;2026-04-20&quot;, &quot;data&quot;: &quot;available&quot;,     &quot;values&quot;: [...96 floats...]},
+#   {&quot;date&quot;: &quot;2026-04-21&quot;, &quot;data&quot;: &quot;not_available&quot;, &quot;values&quot;: []}
+# ]
+
+for day in multi:
+    if day[&quot;data&quot;] == &quot;available&quot;:
+        use(day[&quot;date&quot;], day[&quot;values&quot;])
+</code></pre>
+<p>Always check <code>data == "available"</code> before using <code>values</code>. OMIE publishes<br>
+D+1 prices around 13:00 Lisbon time; before that, tomorrow will be<br>
+<code>not_available</code>.</p>
+<h2>Slot index from a datetime</h2>
+<pre><code class="language-python">def slot_of(t):  # t: datetime.time or datetime.datetime
+    return t.hour * 4 + t.minute // 15
+
+slot_of(datetime.now().time())   # use this to index into any of the vectors
+</code></pre>
+<h2>Refresh cadence</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>How often it's rewritten</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>erse.data</code></td>
+<td>Weekly (regulatory, almost static)</td>
+</tr>
+<tr>
+<td><code>omie.data</code>, <code>omie_multi.data</code></td>
+<td>Every 30 minutes</td>
+</tr>
+</tbody>
+</table>
+<p>If you're polling, once per minute is plenty — the file won't change more<br>
+often than that. The writer doesn't signal anything; <code>stat()</code> on the file<br>
+if you need to detect updates.</p>
+<h2>Building the 24h forecast window (task W6-1H)</h2>
+<p>The 24h forecast bar-chart is built on the calculation-block side from the<br>
+files above — no new fetch output is needed. Recipe:</p>
+<pre><code class="language-python">import json, datetime as dt
+
+multi = json.load(open(&quot;/home/you/.pricewiz/omie_multi.data&quot;))
+erse  = json.load(open(&quot;/home/you/.pricewiz/erse.data&quot;))
+
+# 1. Concatenate consecutive available days into one quarter-hour stream.
+stream = []
+dates  = []
+for day in multi:
+    if day[&quot;data&quot;] != &quot;available&quot;:
+        break                              # stop at first gap
+    stream.extend(day[&quot;values&quot;])
+    dates.append(day[&quot;date&quot;])
+
+# 2. Slice 96 slots (24h) starting at &quot;now&quot;.
+now = dt.datetime.now()
+now_slot = now.hour * 4 + now.minute // 15
+window = stream[now_slot : now_slot + 96]
+
+if len(window) &lt; 96:
+    # Tomorrow's prices aren't published yet — the window would cross into
+    # unknown territory. Fall back to a shorter window, or show a placeholder.
+    ...
+
+# 3. Aggregate 96 quarter-hour slots into 12 bars (8 slots = 2h each).
+bars = [sum(window[i*8:(i+1)*8]) / 8 for i in range(12)]   # mean price per 2h
+
+# 4. Color each bar from the ERSE tariff at its midpoint slot.
+cycle, season, day_type = &quot;CICLO-SEMANAL TRI&quot;, &quot;WINTER&quot;, &quot;WEEKDAY&quot;   # user's config
+erse_today    = erse[cycle][season][day_type]
+erse_tomorrow = erse[cycle][season][day_type]   # resolve day_type for tomorrow too
+
+COLOR = {&quot;V&quot;: &quot;green&quot;, &quot;C&quot;: &quot;yellow&quot;, &quot;P&quot;: &quot;red&quot;, &quot;NV&quot;: &quot;red&quot;}
+colors = []
+for i in range(12):
+    midpoint = now_slot + i*8 + 4
+    if midpoint &lt; 96:
+        label = erse_today[midpoint]
+    else:
+        label = erse_tomorrow[midpoint - 96]
+    colors.append(COLOR[label])
+</code></pre>
+<p>Two edge cases worth handling explicitly:</p>
+<ul>
+<li><strong>Publication gap.</strong> On Sunday morning before ~13:00 Lisbon time, only<br>
+  today is available — <code>stream</code> will have 96 slots, and the window will<br>
+  truncate. Decide how the GUI handles this (shorter chart, placeholder<br>
+  bars, skeleton state) rather than letting it crash.</li>
+<li><strong>Day-type rollover at midnight.</strong> If the window crosses midnight into<br>
+  tomorrow, tomorrow may be a different day_type (Friday → Saturday,<br>
+  Saturday → Sunday). Resolve <code>day_type</code> per date before indexing <code>erse</code>.</li>
+</ul>
+<p>If the team decides the fetch block should pre-compute and emit the 12<br>
+bars directly (as a <code>forecast24.data</code> sidecar), that's a one-function<br>
+addition here — but by default the calculation block owns this so that<br>
+presentation choices (12 vs 24 bars, mean vs max aggregation, color<br>
+mapping) don't leak into the storage contract.</p>
+<div class="doc-footer">
+  PriceWiz · datafetch-mod · <a href="https://github.com/FDanielPacheco/PriceWiz">repository</a>
+</div>
+</body>
+</html>
