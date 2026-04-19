@@ -1,0 +1,14 @@
+[Unit]
+Description=Run PriceWiz ERSE regeneration weekly
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# Regulatory data, rarely changes. Monday 03:00 local + once at boot so the
+# file exists after a fresh install.
+OnBootSec=1min
+OnCalendar=Mon *-*-* 03:00:00
+Persistent=true
+Unit=pricewiz-erse.service
+
+[Install]
+WantedBy=timers.target

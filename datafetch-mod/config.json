@@ -1,0 +1,12 @@
+{
+  "output_folder": "~/.pricewiz",
+  "log_file": "fetch.log",
+  "erse": {
+    "output_file": "erse.data"
+  },
+  "omie": {
+    "output_file": "omie.data",
+    "multi_day_file": "omie_multi.data",
+    "days_ahead": 2
+  }
+}

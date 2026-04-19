@@ -1,0 +1,16 @@
+[Unit]
+Description=Run PriceWiz OMIE fetch every 30 minutes
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# Fire once at boot (after a short delay so the network is up),
+# then every 30 minutes. Covers both the day-ahead publication window
+# (~13:00 CET) and the midnight rollover without needing precise times.
+OnBootSec=2min
+OnUnitActiveSec=30min
+# Catch-up after suspend / missed activations (e.g. laptop closed)
+Persistent=true
+Unit=pricewiz-omie.service
+
+[Install]
+WantedBy=timers.target

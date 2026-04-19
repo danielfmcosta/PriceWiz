@@ -1,0 +1,261 @@
+"""
+Tests for pricewiz_fetch
+
+Run:  python -m unittest test_pricewiz_fetch.py -v
+"""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import pricewiz_fetch as pw
+
+
+# --------------------------------------------------------------------------
+# ERSE schedules
+# --------------------------------------------------------------------------
+
+class TestERSESchedules(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = pw.build_erse_dataset()
+
+    @staticmethod
+    def runs(v):
+        out, i = [], 0
+        while i < len(v):
+            j = i
+            while j < len(v) and v[j] == v[i]:
+                j += 1
+            out.append((i, j, v[i]))
+            i = j
+        return out
+
+    def test_top_level_keys(self):
+        self.assertEqual(
+            set(self.data.keys()),
+            {"CICLO-DIARIO BI", "CICLO-DIARIO TRI",
+             "CICLO-SEMANAL BI", "CICLO-SEMANAL TRI"},
+        )
+
+    def test_validate_accepts_generated_dataset(self):
+        # Should not raise
+        pw.validate_erse_dataset(self.data)
+
+    def test_validate_rejects_wrong_length(self):
+        bad = pw.build_erse_dataset()
+        bad["CICLO-DIARIO BI"]["WINTER"]["WEEKDAY"] = [pw.V] * 95
+        with self.assertRaises(AssertionError):
+            pw.validate_erse_dataset(bad)
+
+    def test_validate_rejects_bad_label_for_cycle(self):
+        bad = pw.build_erse_dataset()
+        bad["CICLO-DIARIO BI"]["WINTER"]["WEEKDAY"][0] = pw.P   # P illegal in BI
+        with self.assertRaises(AssertionError):
+            pw.validate_erse_dataset(bad)
+
+    def test_diario_bi(self):
+        expected = [(0, 32, pw.V), (32, 88, pw.NV), (88, 96, pw.V)]
+        for season in ("WINTER", "SUMMER"):
+            for day in ("WEEKDAY", "SATURDAY", "SUNDAY"):
+                with self.subTest(season=season, day=day):
+                    self.assertEqual(
+                        self.runs(self.data["CICLO-DIARIO BI"][season][day]),
+                        expected)
+
+    def test_diario_tri_winter(self):
+        expected = [
+            (0,              pw._slot(8),     pw.V),
+            (pw._slot(8),    pw._slot(9),     pw.C),
+            (pw._slot(9),    pw._slot(10,30), pw.P),
+            (pw._slot(10,30),pw._slot(18),    pw.C),
+            (pw._slot(18),   pw._slot(20,30), pw.P),
+            (pw._slot(20,30),pw._slot(22),    pw.C),
+            (pw._slot(22),   96,              pw.V),
+        ]
+        for day in ("WEEKDAY", "SATURDAY", "SUNDAY"):
+            with self.subTest(day=day):
+                self.assertEqual(
+                    self.runs(self.data["CICLO-DIARIO TRI"]["WINTER"][day]),
+                    expected)
+
+    def test_diario_tri_summer(self):
+        expected = [
+            (0,              pw._slot(8),     pw.V),
+            (pw._slot(8),    pw._slot(10,30), pw.C),
+            (pw._slot(10,30),pw._slot(13),    pw.P),
+            (pw._slot(13),   pw._slot(19,30), pw.C),
+            (pw._slot(19,30),pw._slot(21),    pw.P),
+            (pw._slot(21),   pw._slot(22),    pw.C),
+            (pw._slot(22),   96,              pw.V),
+        ]
+        for day in ("WEEKDAY", "SATURDAY", "SUNDAY"):
+            with self.subTest(day=day):
+                self.assertEqual(
+                    self.runs(self.data["CICLO-DIARIO TRI"]["SUMMER"][day]),
+                    expected)
+
+    def test_semanal_bi_weekday(self):
+        expected = [(0, pw._slot(7), pw.V), (pw._slot(7), 96, pw.NV)]
+        for season in ("WINTER", "SUMMER"):
+            with self.subTest(season=season):
+                self.assertEqual(
+                    self.runs(self.data["CICLO-SEMANAL BI"][season]["WEEKDAY"]),
+                    expected)
+
+    def test_semanal_bi_saturday_winter(self):
+        expected = [
+            (0,               pw._slot(9,30),  pw.V),
+            (pw._slot(9,30),  pw._slot(13),    pw.NV),
+            (pw._slot(13),    pw._slot(18,30), pw.V),
+            (pw._slot(18,30), pw._slot(22),    pw.NV),
+            (pw._slot(22),    96,              pw.V),
+        ]
+        self.assertEqual(
+            self.runs(self.data["CICLO-SEMANAL BI"]["WINTER"]["SATURDAY"]),
+            expected)
+
+    def test_semanal_bi_saturday_summer(self):
+        expected = [
+            (0,            pw._slot(9),  pw.V),
+            (pw._slot(9),  pw._slot(14), pw.NV),
+            (pw._slot(14), pw._slot(20), pw.V),
+            (pw._slot(20), pw._slot(22), pw.NV),
+            (pw._slot(22), 96,           pw.V),
+        ]
+        self.assertEqual(
+            self.runs(self.data["CICLO-SEMANAL BI"]["SUMMER"]["SATURDAY"]),
+            expected)
+
+    def test_semanal_tri_weekday_winter(self):
+        expected = [
+            (0,               pw._slot(7),     pw.V),
+            (pw._slot(7),     pw._slot(9,30),  pw.C),
+            (pw._slot(9,30),  pw._slot(12),    pw.P),
+            (pw._slot(12),    pw._slot(18,30), pw.C),
+            (pw._slot(18,30), pw._slot(21),    pw.P),
+            (pw._slot(21),    96,              pw.C),
+        ]
+        self.assertEqual(
+            self.runs(self.data["CICLO-SEMANAL TRI"]["WINTER"]["WEEKDAY"]),
+            expected)
+
+    def test_semanal_tri_weekday_summer(self):
+        expected = [
+            (0,              pw._slot(7),     pw.V),
+            (pw._slot(7),    pw._slot(9,15),  pw.C),
+            (pw._slot(9,15), pw._slot(12,15), pw.P),
+            (pw._slot(12,15),96,              pw.C),
+        ]
+        self.assertEqual(
+            self.runs(self.data["CICLO-SEMANAL TRI"]["SUMMER"]["WEEKDAY"]),
+            expected)
+
+    def test_semanal_tri_saturday_has_no_ponta(self):
+        for season in ("WINTER", "SUMMER"):
+            with self.subTest(season=season):
+                self.assertNotIn(
+                    pw.P, self.data["CICLO-SEMANAL TRI"][season]["SATURDAY"])
+
+    def test_all_sundays_are_all_V(self):
+        for cycle in ("CICLO-SEMANAL BI", "CICLO-SEMANAL TRI"):
+            for season in ("WINTER", "SUMMER"):
+                with self.subTest(cycle=cycle, season=season):
+                    self.assertEqual(
+                        self.data[cycle][season]["SUNDAY"], [pw.V] * 96)
+
+
+# --------------------------------------------------------------------------
+# OMIE expansion
+# --------------------------------------------------------------------------
+
+class TestOMIEExpansion(unittest.TestCase):
+    def test_normal_24h(self):
+        out = pw._hourly_to_96_slots(list(range(24)))
+        self.assertEqual(len(out), 96)
+        for h in range(24):
+            self.assertEqual(out[h*4:h*4+4], [float(h)] * 4)
+
+    def test_spring_forward_23h_padded(self):
+        out = pw._hourly_to_96_slots(list(range(23)))
+        self.assertEqual(len(out), 96)
+        self.assertEqual(out[-1], 22.0)
+
+    def test_fall_back_25h_truncated(self):
+        out = pw._hourly_to_96_slots(list(range(25)))
+        self.assertEqual(len(out), 96)
+
+    def test_none_and_nan_are_skipped(self):
+        # 5 valid inputs surrounded by None/NaN
+        mixed = [1.0, None, 3.0, float("nan"), 5.0] + [10.0] * 19
+        out = pw._hourly_to_96_slots(mixed)
+        self.assertEqual(len(out), 96)
+        self.assertEqual(out[0:4], [1.0] * 4)     # first valid value
+
+    def test_empty_returns_none(self):
+        self.assertIsNone(pw._hourly_to_96_slots([]))
+        self.assertIsNone(pw._hourly_to_96_slots([None, float("nan")]))
+
+
+# --------------------------------------------------------------------------
+# Config
+# --------------------------------------------------------------------------
+
+class TestConfig(unittest.TestCase):
+    def test_defaults_when_no_file(self):
+        cfg = pw.load_config(Path("/nonexistent/nowhere.json"))
+        self.assertEqual(cfg["omie"]["output_file"], "omie.data")
+        self.assertEqual(cfg["omie"]["days_ahead"], 2)
+
+    def test_user_config_overrides(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg_path = Path(d) / "cfg.json"
+            cfg_path.write_text(json.dumps({
+                "output_folder": "/tmp/somewhere",
+                "omie": {"days_ahead": 5},
+            }))
+            cfg = pw.load_config(cfg_path)
+            self.assertEqual(cfg["output_folder"], "/tmp/somewhere")
+            self.assertEqual(cfg["omie"]["days_ahead"], 5)
+            # Unspecified keys fall back to defaults
+            self.assertEqual(cfg["omie"]["output_file"], "omie.data")
+            self.assertEqual(cfg["erse"]["output_file"], "erse.data")
+
+    def test_malformed_file_falls_back_to_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg_path = Path(d) / "bad.json"
+            cfg_path.write_text("{ not valid json")
+            cfg = pw.load_config(cfg_path)
+            self.assertEqual(cfg, pw._merged(pw.DEFAULT_CONFIG, {}))
+
+    def test_merged_does_not_mutate_defaults(self):
+        pw._merged(pw.DEFAULT_CONFIG, {"omie": {"days_ahead": 9}})
+        # Original DEFAULT_CONFIG must still show 2
+        self.assertEqual(pw.DEFAULT_CONFIG["omie"]["days_ahead"], 2)
+
+
+# --------------------------------------------------------------------------
+# I/O
+# --------------------------------------------------------------------------
+
+class TestAtomicWrite(unittest.TestCase):
+    def test_atomic_write_creates_final_file_only(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "out.data"
+            pw._atomic_write_json(p, [1, 2, 3])
+            self.assertTrue(p.exists())
+            self.assertFalse(p.with_suffix(".data.tmp").exists())
+            self.assertEqual(json.loads(p.read_text()), [1, 2, 3])
+
+    def test_write_erse_produces_valid_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
+            self.assertTrue(pw.write_erse(cfg))
+            data = json.loads((Path(d) / "erse.data").read_text())
+            pw.validate_erse_dataset(data)      # round-trip validation
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
