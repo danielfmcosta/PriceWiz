@@ -81,6 +81,13 @@ SYSTEM ARCHITECTURE NOTES
 - Fake data simulates real market input until live integration is available
 - All computed results are streamed as JSON payloads
 
+TARIFF MODEL NOTE
+The function `tariff_type()` (defined in `src/pricewiz/core/time_utils.py`) currently returns a fixed value:
+
+"Ciclo-Semanal BI"
+
+This is a temporary placeholder because the input mechanism for selecting tariff type has not yet been implemented. As a result, the system currently operates under a single bi-weekly tariff assumption until dynamic tariff selection is introduced.
+
 ------------------------------------------------------------
 
 IMPORTANT NOTES

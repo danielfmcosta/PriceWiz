@@ -7,7 +7,9 @@ import datetime
 
 def compute():
     erse, omie = load_data()
-
+    
+    omie = [p / 1000 for p in omie]
+    
     idx = max(0, min(95, time_index()))
 
     t = tariff_type()

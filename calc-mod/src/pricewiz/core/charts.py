@@ -13,6 +13,6 @@ def build_chart(idx, omie, erse_vec, hours):
         price = omie[j] if j < len(omie) else 0.0
         color = color_map(erse_vec[j] if j < len(erse_vec) else "V")
 
-        bars.append([f"{h:02d}:{m:02d}", f"{price:.2f}", color])
+        bars.append([f"{h:02d}:{m:02d}", f"{price:.3f}", color])
 
     return bars
