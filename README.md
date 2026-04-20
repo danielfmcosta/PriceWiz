@@ -91,4 +91,28 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart6": "...",
   "barchart3": "..."
 }
+
+comp.data
+
+```json
+{
+  "EDP": {
+        "SIMPLE":"0.400",
+        "BI-PEAK":"0.001",
+        "BI-VALLEY":"0.002",
+        "TRI-PEAK":"0.023",
+        "TRI-SHOULDER":"0.010",
+        "TRI-VALLEY":"0.020"
+   },
+  "GALP": {
+        "SIMPLE":"0.400",
+        "BI-PEAK":"0.001",
+        "BI-VALLEY":"0.002",
+        "TRI-PEAK":"0.023",
+        "TRI-SHOULDER":"0.010",
+        "TRI-VALLEY":"0.020"
+   },
+  ...
+}
+```
 ```
