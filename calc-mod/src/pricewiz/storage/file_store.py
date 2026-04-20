@@ -20,6 +20,5 @@ def load_file(name, default):
 def load_data():
     erse = load_file("erse", {})
     omie = load_file("omie", [])
-    multi_omie = load_file("omie_multi", [])
 
-    return erse, omie, multi_omie
+    return erse, omie

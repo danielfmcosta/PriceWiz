@@ -32,6 +32,7 @@ def start_socket():
 
             payload = get()
 
+            
             conn.sendall((json.dumps(payload) + "\n").encode())
 
         except Exception as e:

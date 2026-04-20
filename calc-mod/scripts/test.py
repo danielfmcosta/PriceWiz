@@ -21,7 +21,7 @@ def pretty_print(data):
 
     print("\n---------------- SINGLE DAY CHARTS ----------------\n")
 
-    for key in ["barchart24", "barchart18", "barchart12", "barchart6", "barchart3"]:
+    for key in ["barchart24", "barchart18", "barchart12", "barchart6", "full_barchart"]:
         chart = data.get(key, [])
 
         print(f"{key.upper()} ({len(chart)} points):")
@@ -31,29 +31,6 @@ def pretty_print(data):
             print(f"  {time:>5} | {price:>6} € | {color}")
 
         print("")
-
-    # ---------------- MULTI-DAY ----------------
-    print("\n---------------- MULTI-DAY CHARTS ----------------\n")
-
-    multi = data.get("multi_barcharts", [])
-
-    if not multi:
-        print("No multi-day data available.\n")
-    else:
-        for day in multi:
-            print(f"DATE: {day.get('date')}")
-
-            chart = day.get("chart", [])
-
-            if not chart:
-                print("  (empty chart)\n")
-                continue
-
-            for entry in chart:
-                time, price, color = entry
-                print(f"  {time:>5} | {price:>6} € | {color}")
-
-            print("")
 
     print("===================================================\n")
 
