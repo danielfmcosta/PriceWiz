@@ -3,7 +3,6 @@ from __future__ import annotations
 from PySide6.QtCore import QObject
 
 from config import (
-    AUTO_REQUEST_ON_CONNECT,
     SOCKET_PATH,
     SOCKET_TIMEOUT_SECONDS,
     USE_MOCK_DATA_IF_SOCKET_FAILS,
@@ -39,7 +38,6 @@ class GUIController(QObject):
         self._initialize_data_source()
 
     def _connect_ui_signals(self) -> None:
-        """Connect button actions from the GUI."""
         self.price_window.prev_button.clicked.connect(self._handle_prev)
         self.price_window.next_button.clicked.connect(self._handle_next)
         self.price_window.settings_button.clicked.connect(self._handle_settings)
@@ -60,26 +58,32 @@ class GUIController(QObject):
         self.wifi_window.refresh_button.clicked.connect(self._handle_wifi_refresh)
 
     def _connect_socket_signals(self) -> None:
-        """Connect socket client signals to controller handlers."""
-        self.socket_client.connected.connect(self._handle_socket_connected)
-        self.socket_client.disconnected.connect(self._handle_socket_disconnected)
         self.socket_client.error_occurred.connect(self._handle_socket_error)
         self.socket_client.payload_received.connect(self._handle_socket_payload)
 
     def _initialize_data_source(self) -> None:
-        """Try socket first, optionally fallback to mock data."""
-        connected = self.socket_client.connect_to_server()
+        success = self._request_backend_payload()
 
-        if not connected and USE_MOCK_DATA_IF_SOCKET_FAILS:
+        if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
             self.load_mock_payload()
 
+    def _request_backend_payload(
+        self,
+        request: dict | None = None,
+        use_mock_on_fail: bool = False,
+    ) -> bool:
+        success = self.socket_client.request_payload(request)
+
+        if not success and use_mock_on_fail and USE_MOCK_DATA_IF_SOCKET_FAILS:
+            self.load_mock_payload()
+
+        return success
+
     def load_mock_payload(self) -> None:
-        """Load mock payload into the GUI."""
         payload = PriceWindowPayload.mock()
         self.apply_payload(payload)
 
     def apply_payload(self, payload: PriceWindowPayload) -> None:
-        """Apply a payload to all windows that depend on price data."""
         self.current_payload = payload
 
         self.price_window.update_price_window(
@@ -102,7 +106,10 @@ class GUIController(QObject):
             "24h": self.current_payload.barchart24,
         }
 
-        bars = range_map.get(self.current_forecast_range, self.current_payload.barchart24)
+        bars = range_map.get(
+            self.current_forecast_range,
+            self.current_payload.barchart24,
+        )
 
         self.time_series_window.update_chart(
             bars=bars,
@@ -112,20 +119,10 @@ class GUIController(QObject):
         if self.time_series_window.range_dropdown.currentText() != self.current_forecast_range:
             self.time_series_window.range_dropdown.setCurrentText(self.current_forecast_range)
 
-    def _handle_socket_connected(self) -> None:
-        print(f"Connected to UNIX socket: {SOCKET_PATH}")
-
-        if AUTO_REQUEST_ON_CONNECT:
-            self.socket_client.send_request()
-
-    def _handle_socket_disconnected(self) -> None:
-        print("Socket disconnected.")
-
     def _handle_socket_error(self, message: str) -> None:
         print(f"Socket error: {message}")
 
     def _handle_socket_payload(self, raw_payload: dict) -> None:
-        """Convert received dict to payload model and apply it."""
         try:
             payload = PriceWindowPayload.from_dict(raw_payload)
             self.apply_payload(payload)
@@ -135,26 +132,24 @@ class GUIController(QObject):
     def _handle_prev(self) -> None:
         print("PREV button clicked")
 
-        if self.socket_client.is_connected():
-            self.socket_client.send_request(
-                {
-                    "window": "price_window",
-                    "action": "prev",
-                }
-            )
+        self._request_backend_payload(
+            {
+                "window": "price_window",
+                "action": "prev",
+            }
+        )
 
     def _handle_next(self) -> None:
         print("NEXT button clicked")
-        self._update_time_series_window()
+
         self.main_window.stack.setCurrentWidget(self.time_series_window)
 
-        if self.socket_client.is_connected():
-            self.socket_client.send_request(
-                {
-                    "window": "price_window",
-                    "action": "next",
-                }
-            )
+        self._request_backend_payload(
+            {
+                "window": "price_window",
+                "action": "next",
+            }
+        )
 
     def _handle_forecast_next(self) -> None:
         print("FORECAST NEXT button clicked")
@@ -167,13 +162,12 @@ class GUIController(QObject):
         print("SETTINGS button clicked")
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
-        if self.socket_client.is_connected():
-            self.socket_client.send_request(
-                {
-                    "window": "price_window",
-                    "action": "settings",
-                }
-            )
+        self._request_backend_payload(
+            {
+                "window": "price_window",
+                "action": "settings",
+            }
+        )
 
     def _handle_back_to_price(self) -> None:
         print("BACK TO PRICE clicked")
@@ -197,4 +191,4 @@ class GUIController(QObject):
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
     def shutdown(self) -> None:
-        self.socket_client.disconnect_from_server()
+        pass

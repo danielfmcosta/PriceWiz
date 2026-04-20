@@ -9,7 +9,7 @@ WINDOW_HEIGHT = 240
 FULLSCREEN = False  
 
 # UNIX socket
-SOCKET_PATH = str(Path("~/.pricewiz/pricewiz.sock").expanduser())
+SOCKET_PATH = str(Path("~/.pricewiz/socket.sock").expanduser())
 SOCKET_TIMEOUT_SECONDS = 2.0
 
 # Development / fallback
