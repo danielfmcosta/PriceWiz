@@ -6,7 +6,7 @@
   },
   "omie": {
     "output_file": "omie.data",
-    "multi_day_file": "omie_multi.data",
-    "days_ahead": 2
+    "minmax_file": "minmax_omie.data",
+    "minmax_window_days": 7
   }
 }

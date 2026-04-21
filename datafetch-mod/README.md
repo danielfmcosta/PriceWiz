@@ -1,4 +1,4 @@
-# PriceWiz — Data Fetch Block (v2)
+# PriceWiz — Data Fetch Block
 
 Implements the contract from the project README: populates `~/.pricewiz/`
 with the lookup tables the Calculation block memory-maps.
@@ -14,31 +14,45 @@ with the lookup tables the Calculation block memory-maps.
 | Path | Content | Format |
 |---|---|---|
 | `~/.pricewiz/erse.data` | ERSE tariff matrix (4 cycles × 2 seasons × 3 day-types × 96 slots) | Nested JSON per project README |
-| `~/.pricewiz/omie.data` | OMIE day-ahead prices, **today only** | Flat `[float, × 96]` — matches README |
-| `~/.pricewiz/omie_multi.data` | OMIE prices for today + N days ahead, with availability flags | `[{date, data, values}, …]` |
+| `~/.pricewiz/omie.data` | OMIE prices for today + tomorrow | Flat `[float, × 192]`; tomorrow half zero-filled if unpublished |
+| `~/.pricewiz/minmax_omie.data` | Min/max OMIE price over the past week | `{"min": float, "max": float}` |
 | `~/.pricewiz/fetch.log` | Log output | Plain text |
 
-Slot convention: index `i ∈ [0, 96)` covers `[i·15min, (i+1)·15min)` of the
-local day.
+Slot convention: in `omie.data`, index `i ∈ [0, 96)` covers
+`[i·15min, (i+1)·15min)` of **today**; `i ∈ [96, 192)` covers the same
+quarter-hour offsets of **tomorrow**.
 
 ## Design
 
-- **Config-driven.** Paths and the OMIE fetch window come from
+- **Config-driven.** Paths and the OMIE lookback window come from
   `config.json`; no source edits to retarget.
 - **One-shot execution.** The script populates the files once and exits.
   Recurring execution is delegated to systemd timers — more resilient than
   an in-process scheduler, no dependency on the `schedule` library, and
   automatic catch-up via `Persistent=true`.
-- **Two OMIE formats in parallel.** `omie.data` stays a flat 96-float array
-  so the existing Calculation-block contract doesn't break. `omie_multi.data`
-  is a richer sidecar carrying future days with explicit availability flags;
-  consumers can migrate to it at their own pace.
+- **Flat arrays.** `omie.data` is a plain 192-float JSON array the
+  Calculation block indexes directly. Tomorrow's half is zero-filled when
+  OMIE hasn't published D+1 yet — consumers check the tomorrow half for
+  a non-zero value before trusting it.
 
 ## Install
 
 ```bash
-pip install OMIEData pandas
+pip install OMIEData "pandas<=1.5.3"
 ```
+
+**WSL / fresh Ubuntu gotchas** — if you hit errors on the first run:
+
+- **`'DataFrame' object has no attribute 'append'`** — you have pandas ≥ 2.0.
+  OMIEData needs ≤ 1.5.3. Use the pinned version above.
+- **`unsupported locale setting`** — OMIEData calls `setlocale(LC_NUMERIC, "en_DK.UTF-8")`.
+  Generate it once:
+  ```bash
+  sudo locale-gen en_DK.UTF-8 && sudo update-locale
+  ```
+- **Silent `fetch.log` (0 bytes)** — only happens if an imported library
+  pre-configures the root logger; the script clears existing handlers on
+  startup, so on any recent version this is fixed.
 
 ## Run manually
 
@@ -58,9 +72,9 @@ python pricewiz_fetch.py -v                    # DEBUG logging
   "log_file": "fetch.log",
   "erse": { "output_file": "erse.data" },
   "omie": {
-    "output_file":    "omie.data",
-    "multi_day_file": "omie_multi.data",
-    "days_ahead":     2
+    "output_file":         "omie.data",
+    "minmax_file":         "minmax_omie.data",
+    "minmax_window_days":  7
   }
 }
 ```
@@ -107,10 +121,12 @@ journalctl --user -u pricewiz-omie.service -f
 python -m unittest test_pricewiz_fetch.py -v
 ```
 
-Covers every ERSE (cycle, season, day-type) permutation, validation
-rejection of malformed matrices, OMIE DST expansion (23 / 24 / 25 hour
-days), config precedence and merge semantics, and atomic file-write
-lifecycle.
+30 test cases covering: every ERSE (cycle, season, day-type) permutation,
+validation rejection of malformed matrices, OMIE DST expansion
+(23 / 24 / 25 hour days), config precedence and merge semantics, atomic
+file-write lifecycle, and the `write_omie` behaviour (full-data happy
+path, tomorrow zero-fill, today-missing fatal, minmax-excludes-today,
+empty-history fallback).
 
 ## Reading from the Calculation block
 
@@ -119,10 +135,17 @@ import json, pathlib
 erse = json.loads((pathlib.Path.home() / ".pricewiz/erse.data").read_text())
 omie = json.loads((pathlib.Path.home() / ".pricewiz/omie.data").read_text())
 
-tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV / C / P
-spot_price     = omie[temporal_index]                                  # EUR/MWh
-```
+# Today's price at temporal_index (0..95)
+spot_price = omie[temporal_index]
 
-For lookahead (e.g. the "Next peak at 18:45" label), read `omie_multi.data`
-and pick the first record whose `data == "available"` and whose `date`
-covers the target time.
+# Tomorrow's price at the same quarter-hour offset
+spot_price_tomorrow = omie[96 + temporal_index]
+# If that value is 0.0 across the whole second half, D+1 isn't published yet.
+
+# Tariff segment
+tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV / C / P
+
+# Weekly min/max for chart axis scaling
+mm = json.loads((pathlib.Path.home() / ".pricewiz/minmax_omie.data").read_text())
+y_min, y_max = mm["min"], mm["max"]
+```

@@ -7,8 +7,8 @@ OMIE spot prices or ERSE tariff labels. This is the short version.
 
 ```
 ~/.pricewiz/erse.data         ERSE tariff matrix
-~/.pricewiz/omie.data         OMIE spot prices for today (flat)
-~/.pricewiz/omie_multi.data   OMIE for today + next N days (with availability)
+~/.pricewiz/omie.data         OMIE prices for today + tomorrow (192 floats)
+~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the past week
 ```
 
 Files are written atomically. If the file exists, it's complete — never
@@ -41,34 +41,49 @@ Keys:
 
 ```python
 omie = json.load(open("/home/you/.pricewiz/omie.data"))
-# list[float] of length 96 — EUR/MWh, one per 15-min slot, current day
-omie[38]    # 132.65  (price for the 09:30-09:45 slot today)
+# list[float] of length 192 — EUR/MWh
+# Slots 0..95   -> today,    00:00 -> 23:45 in 15-minute steps
+# Slots 96..191 -> tomorrow, 00:00 -> 23:45 in 15-minute steps
+
+omie[38]        # today's price at 09:30-09:45
+omie[96 + 38]   # tomorrow's price at 09:30-09:45
 ```
 
 The hourly OMIE data is expanded ×4 into quarter-hour slots — four
-consecutive slots in this array always share the same value.
+consecutive slots always share the same value.
 
-## omie_multi.data
+### Checking if tomorrow is published
 
-Use this if you need tomorrow's prices (for a "next peak at HH:MM" label,
-forward bar-chart, etc.):
+OMIE publishes D+1 prices around 13:00 Lisbon time. Before that, the
+tomorrow half of `omie.data` is zero-filled. You can detect this by
+checking whether the second half is non-zero:
 
 ```python
-multi = json.load(open("/home/you/.pricewiz/omie_multi.data"))
-# [
-#   {"date": "2026-04-19", "data": "available",     "values": [...96 floats...]},
-#   {"date": "2026-04-20", "data": "available",     "values": [...96 floats...]},
-#   {"date": "2026-04-21", "data": "not_available", "values": []}
-# ]
-
-for day in multi:
-    if day["data"] == "available":
-        use(day["date"], day["values"])
+tomorrow_slice = omie[96:]
+if any(v != 0.0 for v in tomorrow_slice):
+    # D+1 is real data
+    use_tomorrow(tomorrow_slice)
+else:
+    # D+1 not yet published; fall back
+    ...
 ```
 
-Always check `data == "available"` before using `values`. OMIE publishes
-D+1 prices around 13:00 Lisbon time; before that, tomorrow will be
-`not_available`.
+## minmax_omie.data
+
+For chart axis scaling, threshold colours, "the highest price this week
+was..." labels, etc.:
+
+```python
+mm = json.load(open("/home/you/.pricewiz/minmax_omie.data"))
+y_min = mm["min"]    # float, EUR/MWh
+y_max = mm["max"]    # float, EUR/MWh
+```
+
+Computed over the past 7 days (configurable via `minmax_window_days`),
+*excluding* today and tomorrow — so the range stays stable as today's
+prices move. If the past week's data wasn't available in the OMIE
+response (very rare), both values are `0.0`; guard against that if you
+divide by `(max - min)`.
 
 ## Slot index from a datetime
 
@@ -76,7 +91,16 @@ D+1 prices around 13:00 Lisbon time; before that, tomorrow will be
 def slot_of(t):  # t: datetime.time or datetime.datetime
     return t.hour * 4 + t.minute // 15
 
-slot_of(datetime.now().time())   # use this to index into any of the vectors
+slot_of(datetime.now().time())   # -> index into omie[0:96] or any erse vector
+```
+
+To get "now + k quarter-hours" in `omie.data`:
+
+```python
+future_slot = slot_of(datetime.now()) + k
+# future_slot may exceed 95 — it just keeps indexing into tomorrow's half.
+# If future_slot >= 192, you've gone past what this file covers.
+price_later = omie[future_slot]
 ```
 
 ## Refresh cadence
@@ -84,7 +108,7 @@ slot_of(datetime.now().time())   # use this to index into any of the vectors
 | File | How often it's rewritten |
 |---|---|
 | `erse.data` | Weekly (regulatory, almost static) |
-| `omie.data`, `omie_multi.data` | Every 30 minutes |
+| `omie.data`, `minmax_omie.data` | Every 30 minutes |
 
 If you're polling, once per minute is plenty — the file won't change more
 often than that. The writer doesn't signal anything; `stat()` on the file
@@ -92,39 +116,35 @@ if you need to detect updates.
 
 ## Building the 24h forecast window (task W6-1H)
 
-The 24h forecast bar-chart is built on the calculation-block side from the
-files above — no new fetch output is needed. Recipe:
+The 24h forecast bar-chart is built on the calculation-block side from
+the files above — no new fetch output is needed. `omie.data` already
+contains 48 hours' worth of data, which is enough for any 24h window
+regardless of what time of day you start looking.
 
 ```python
 import json, datetime as dt
 
-multi = json.load(open("/home/you/.pricewiz/omie_multi.data"))
-erse  = json.load(open("/home/you/.pricewiz/erse.data"))
+omie = json.load(open("/home/you/.pricewiz/omie.data"))   # 192 floats
+erse = json.load(open("/home/you/.pricewiz/erse.data"))
 
-# 1. Concatenate consecutive available days into one quarter-hour stream.
-stream = []
-dates  = []
-for day in multi:
-    if day["data"] != "available":
-        break                              # stop at first gap
-    stream.extend(day["values"])
-    dates.append(day["date"])
-
-# 2. Slice 96 slots (24h) starting at "now".
+# 1. Slice 96 slots (24h) starting at "now".
 now = dt.datetime.now()
 now_slot = now.hour * 4 + now.minute // 15
-window = stream[now_slot : now_slot + 96]
+window = omie[now_slot : now_slot + 96]
+# len(window) == 96, always — omie.data has 192 slots so the slice never
+# overruns. If tomorrow isn't published yet, trailing slots will be 0.0.
 
-if len(window) < 96:
-    # Tomorrow's prices aren't published yet — the window would cross into
-    # unknown territory. Fall back to a shorter window, or show a placeholder.
+# Check for the zero-fill case before rendering:
+if window[-1] == 0.0 and window[-4:] == [0.0] * 4:
+    # Window crosses into unpublished territory. Decide what to do —
+    # render a partial chart, a skeleton, a "D+1 not available" banner, etc.
     ...
 
-# 3. Aggregate 96 quarter-hour slots into 12 bars (8 slots = 2h each).
-bars = [sum(window[i*8:(i+1)*8]) / 8 for i in range(12)]   # mean price per 2h
+# 2. Aggregate 96 quarter-hour slots into 12 bars (8 slots = 2h each).
+bars = [sum(window[i*8:(i+1)*8]) / 8 for i in range(12)]   # mean per 2h
 
-# 4. Color each bar from the ERSE tariff at its midpoint slot.
-cycle, season, day_type = "CICLO-SEMANAL TRI", "WINTER", "WEEKDAY"   # user's config
+# 3. Color each bar from the ERSE tariff at its midpoint slot.
+cycle, season, day_type = "CICLO-SEMANAL TRI", "WINTER", "WEEKDAY"  # user's config
 erse_today    = erse[cycle][season][day_type]
 erse_tomorrow = erse[cycle][season][day_type]   # resolve day_type for tomorrow too
 
@@ -141,16 +161,11 @@ for i in range(12):
 
 Two edge cases worth handling explicitly:
 
-- **Publication gap.** On Sunday morning before ~13:00 Lisbon time, only
-  today is available — `stream` will have 96 slots, and the window will
-  truncate. Decide how the GUI handles this (shorter chart, placeholder
-  bars, skeleton state) rather than letting it crash.
+- **Tomorrow not yet published.** Before ~13:00 Lisbon time, the tomorrow
+  half of `omie.data` is zero-filled. Any 24h window starting after
+  ~00:00 today will include some of those zeros at the right edge. The
+  GUI needs to decide whether to render them as zero bars, skip them,
+  or display a skeleton / "data pending" state.
 - **Day-type rollover at midnight.** If the window crosses midnight into
   tomorrow, tomorrow may be a different day_type (Friday → Saturday,
   Saturday → Sunday). Resolve `day_type` per date before indexing `erse`.
-
-If the team decides the fetch block should pre-compute and emit the 12
-bars directly (as a `forecast24.data` sidecar), that's a one-function
-addition here — but by default the calculation block owns this so that
-presentation choices (12 vs 24 bars, mean vs max aggregation, color
-mapping) don't leak into the storage contract.

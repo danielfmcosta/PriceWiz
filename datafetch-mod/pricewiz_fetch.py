@@ -1,18 +1,29 @@
 #!/usr/bin/env python3
 """
 PriceWiz - Data Fetch Block
-========================================
+===========================
 
 Populates ~/.pricewiz/ with the lookup tables the Calculation block
 memory-maps:
 
   ~/.pricewiz/erse.data         ERSE tariff matrix  (96 slots per leaf)
-  ~/.pricewiz/omie.data         OMIE spot prices for today  (flat 96-float array)
-  ~/.pricewiz/omie_multi.data   Multi-day OMIE with availability flags (sidecar)
+  ~/.pricewiz/omie.data         OMIE prices for today + tomorrow
+                                (flat 192-float array; tomorrow zero-filled
+                                if not yet published)
+  ~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the
+                                past week
+
+Design
+------
+* **Config-driven.** Paths and fetch window come from a JSON config file.
+* **One-shot by default.** The script populates the files once and exits;
+  recurring execution is delegated to systemd timers.
+* **Flat arrays.** `omie.data` is a plain 192-float JSON array — slots
+  0..95 cover today 00:00-23:45, slots 96..191 cover tomorrow.
 
 CLI
 ---
-    python pricewiz_fetch.py              # populate both files, exit 0/1
+    python pricewiz_fetch.py              # populate all files, exit 0/1
     python pricewiz_fetch.py --erse-only
     python pricewiz_fetch.py --omie-only
     python pricewiz_fetch.py --config /path/to/other.json
@@ -43,6 +54,10 @@ except ImportError:
     OMIEMarginalPriceFileImporter = None
 
 
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
 SLOTS_PER_DAY  = 96      # 24h * 4 quarter-hours
 SLOTS_PER_HOUR = 4
 
@@ -59,19 +74,25 @@ DEFAULT_CONFIG = {
         "output_file": "erse.data",
     },
     "omie": {
-        "output_file":    "omie.data",        # flat 96-float array
-        "multi_day_file": "omie_multi.data",
-        "days_ahead":     2,
+        "output_file":    "omie.data",          # today + tomorrow, flat 192-float array
+        "minmax_file":    "minmax_omie.data",   # {"min": float, "max": float} over last 7 days
+        "minmax_window_days": 7,
     },
 }
 
 
-
-# CONFIG
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
 
 def load_config(path: Optional[Path] = None) -> dict:
-    #Load JSON config, falling back to DEFAULT_CONFIG for missing keys.
+    """Load JSON config, falling back to DEFAULT_CONFIG for missing keys.
 
+    Search order when `path` is None:
+      1. ./config.json next to this script
+      2. ~/.pricewiz/config.json
+      3. built-in DEFAULT_CONFIG
+    """
     if path is None:
         script_cfg = Path(__file__).resolve().parent / "config.json"
         home_cfg   = Path.home() / ".pricewiz" / "config.json"
@@ -112,17 +133,22 @@ def resolve_output_dir(config: dict) -> Path:
     return out
 
 
-# Helpers
+# ---------------------------------------------------------------------------
+# Slot arithmetic helpers
+# ---------------------------------------------------------------------------
 
 def _slot(hour: int, minute: int = 0) -> int:
-    #Convert hh:mm into a 15-minute slot index (0..96).
+    """Convert hh:mm into a 15-minute slot index (0..96).
 
+    `_slot(24, 0)` returns 96, valid as an *exclusive* upper bound for range().
+    """
     return hour * SLOTS_PER_HOUR + minute // 15
 
 
 def _paint(intervals: Iterable, default: str) -> list[str]:
-    #Create a 96-element vector, default-filled, with half-open intervals painted on top
-
+    """Create a 96-element vector, default-filled, with half-open intervals
+    painted on top.  Later intervals override earlier ones, so put broad
+    rules first and narrow overrides after."""
     vec = [default] * SLOTS_PER_DAY
     for start, end, label in intervals:
         for i in range(start, end):
@@ -130,16 +156,18 @@ def _paint(intervals: Iterable, default: str) -> list[str]:
     return vec
 
 
-# ERSE Builders
+# ---------------------------------------------------------------------------
+# ERSE schedule builders
+# ---------------------------------------------------------------------------
 
 # --- Ciclo Diário ---------------------------------------------------------
 
 def diario_bi() -> list[str]:
-    #V 00-08, NV 08-22, V 22-24 (season-independent).#
+    """V 00-08, NV 08-22, V 22-24 (season-independent)."""
     return _paint([(_slot(8), _slot(22), NV)], default=V)
 
 def diario_tri_winter() -> list[str]:
-    #V 00-08, 22-24; P 09-10:30 and 18-20:30; C elsewhere in 08-22.#
+    """V 00-08, 22-24; P 09-10:30 and 18-20:30; C elsewhere in 08-22."""
     return _paint(
         [
             (_slot(8, 0),  _slot(22, 0),  C),
@@ -150,7 +178,7 @@ def diario_tri_winter() -> list[str]:
     )
 
 def diario_tri_summer() -> list[str]:
-    #V 00-08, 22-24; P 10:30-13 and 19:30-21; C elsewhere in 08-22.#
+    """V 00-08, 22-24; P 10:30-13 and 19:30-21; C elsewhere in 08-22."""
     return _paint(
         [
             (_slot(8, 0),   _slot(22, 0), C),
@@ -163,7 +191,7 @@ def diario_tri_summer() -> list[str]:
 # --- Ciclo Semanal Bi-horário --------------------------------------------
 
 def semanal_bi_weekday() -> list[str]:
-    #Mon-Fri, both seasons: V 00-07, NV 07-24.#
+    """Mon-Fri, both seasons: V 00-07, NV 07-24."""
     return _paint([(_slot(7), _slot(24), NV)], default=V)
 
 def semanal_bi_saturday_winter() -> list[str]:
@@ -185,13 +213,13 @@ def semanal_bi_saturday_summer() -> list[str]:
     )
 
 def semanal_bi_sunday() -> list[str]:
-    #Sunday is 24h Vazio, both seasons.#
+    """Sunday is 24h Vazio, both seasons."""
     return [V] * SLOTS_PER_DAY
 
 # --- Ciclo Semanal Tri-horário -------------------------------------------
 
 def semanal_tri_weekday_winter() -> list[str]:
-    #V 00-07; P 09:30-12 and 18:30-21; C fills the rest 07-24.#
+    """V 00-07; P 09:30-12 and 18:30-21; C fills the rest 07-24."""
     return _paint(
         [
             (_slot(7, 0),   _slot(24, 0), C),
@@ -202,7 +230,7 @@ def semanal_tri_weekday_winter() -> list[str]:
     )
 
 def semanal_tri_weekday_summer() -> list[str]:
-    #V 00-07; P 09:15-12:15 (single block); C fills the rest 07-24.#
+    """V 00-07; P 09:15-12:15 (single block); C fills the rest 07-24."""
     return _paint(
         [
             (_slot(7, 0),  _slot(24, 0),  C),
@@ -212,7 +240,7 @@ def semanal_tri_weekday_summer() -> list[str]:
     )
 
 def semanal_tri_saturday_winter() -> list[str]:
-    #Saturday has no Ponta. C 09:30-13 and 18:30-22; V elsewhere.#
+    """Saturday has no Ponta. C 09:30-13 and 18:30-22; V elsewhere."""
     return _paint(
         [
             (_slot(9, 30),  _slot(13, 0), C),
@@ -239,7 +267,7 @@ def semanal_tri_sunday() -> list[str]:
 # ---------------------------------------------------------------------------
 
 def build_erse_dataset() -> dict:
-    #Return the full ERSE tariff matrix (pure, no I/O).#
+    """Return the full ERSE tariff matrix (pure, no I/O)."""
     bi_d    = diario_bi()
     tri_d_w = diario_tri_winter()
     tri_d_s = diario_tri_summer()
@@ -282,7 +310,7 @@ def build_erse_dataset() -> dict:
 
 
 def validate_erse_dataset(data: dict) -> None:
-    #Assert shape invariants; raise AssertionError on violation.
+    """Assert shape invariants; raise AssertionError on violation."""
     for cycle, seasons in data.items():
         allowed = {V, NV} if "BI" in cycle else {V, C, P}
         for season, days in seasons.items():
@@ -295,7 +323,7 @@ def validate_erse_dataset(data: dict) -> None:
 
 
 def write_erse(config: dict) -> bool:
-    #Build, validate, and atomically persist erse.data. Returns success.
+    """Build, validate, and atomically persist erse.data. Returns success."""
     try:
         out_dir = resolve_output_dir(config)
         target  = out_dir / config["erse"]["output_file"]
@@ -311,9 +339,9 @@ def write_erse(config: dict) -> bool:
         return False
 
 
-
+# ---------------------------------------------------------------------------
 # OMIE
-
+# ---------------------------------------------------------------------------
 
 def _hourly_to_96_slots(hourly_prices: Iterable) -> Optional[list[float]]:
     """Expand a list of hourly prices into exactly 96 quarter-hour slots.
@@ -358,7 +386,7 @@ def _hourly_to_96_slots(hourly_prices: Iterable) -> Optional[list[float]]:
 
 
 def _fetch_omie_window(date_ini: dt.date, date_end: dt.date):
-    #Single request for a date window. Returns a DataFrame or None.#
+    """Single request for a date window. Returns a DataFrame or None."""
     if OMIEMarginalPriceFileImporter is None:
         logging.error("OMIEData library not installed. `pip install OMIEData`")
         return None
@@ -405,71 +433,87 @@ def _extract_day(df_pt, target_date: dt.date) -> Optional[list[float]]:
 
 
 def write_omie(config: dict) -> bool:
-    """Fetch today..today+days_ahead, write both output formats atomically.
+    """Fetch OMIE prices and write two files atomically.
 
     Writes:
-      * `omie.data`        — flat list of 96 floats, current day only
-                             Success here is mandatory; failure
-                             returns False without touching existing files.
-      * `omie_multi.data`  — list of `{date, data, values}` records, one per
-                             day in the window. Each record declares its own
-                             availability ("available" / "not_available").
+      * ``omie.data``         — today + tomorrow as a single flat 192-float
+                                array. Slots 0..95 cover today, 96..191 cover
+                                tomorrow. Tomorrow is zero-filled if OMIE has
+                                not yet published it. Today failing is fatal.
+      * ``minmax_omie.data``  — ``{"min": float, "max": float}`` over the past
+                                N days (default 7, excluding today and
+                                tomorrow). Logs a warning and writes zeros if
+                                no history came back.
 
-    The multi-day sidecar is a superset of information — the Calculation
-    block can read either, depending on whether it needs lookahead.
+    One HTTP request covers the whole window (T-N .. T+1) to keep the fetch
+    cheap.
     """
-    out_dir = resolve_output_dir(config)
-    omie_cfg    = config["omie"]
-    flat_path   = out_dir / omie_cfg["output_file"]
-    multi_path  = out_dir / omie_cfg["multi_day_file"]
-    days_ahead  = int(omie_cfg.get("days_ahead", 2))
+    out_dir      = resolve_output_dir(config)
+    omie_cfg     = config["omie"]
+    omie_path    = out_dir / omie_cfg["output_file"]
+    minmax_path  = out_dir / omie_cfg["minmax_file"]
+    window_days  = int(omie_cfg.get("minmax_window_days", 7))
 
-    today = dt.date.today()
-    df = _fetch_omie_window(today, today + dt.timedelta(days=days_ahead))
+    today    = dt.date.today()
+    tomorrow = today + dt.timedelta(days=1)
+    window_start = today - dt.timedelta(days=window_days)
+
+    df = _fetch_omie_window(window_start, tomorrow)
     if df is None:
-        logging.error("No OMIE data returned for [%s, +%dd].", today, days_ahead)
+        logging.error("No OMIE data returned for [%s, %s].", window_start, tomorrow)
         return False
 
-    df_pt = df[df["CONCEPT"] == "PRICE_PT"]       # positive filter
+    df_pt = df[df["CONCEPT"] == "PRICE_PT"]
     if df_pt.empty:
         logging.error("OMIE response contained no PRICE_PT rows.")
         return False
 
-    # --- flat array for today (README contract) -------------------------
+    # Today — mandatory.
     today_vec = _extract_day(df_pt, today)
     if today_vec is None:
         logging.error("Today's (%s) OMIE prices are not in the response.", today)
         return False
-    _atomic_write_json(flat_path, today_vec)
-    logging.info("OMIE today written (%d slots) -> %s", len(today_vec), flat_path)
 
-    # --- multi-day sidecar with availability flags ----------------------
-    multi_payload = []
-    for offset in range(days_ahead + 1):
-        d = today + dt.timedelta(days=offset)
+    # Tomorrow — zero-fill if not yet published.
+    tomorrow_vec = _extract_day(df_pt, tomorrow)
+    if tomorrow_vec is None:
+        tomorrow_vec = [0.0] * SLOTS_PER_DAY
+        tomorrow_status = "zero-filled (D+1 not yet published)"
+    else:
+        tomorrow_status = "D+1 available"
+
+    combined = today_vec + tomorrow_vec
+    _atomic_write_json(omie_path, combined)
+    logging.info("omie.data written (%d slots, %s) -> %s",
+                 len(combined), tomorrow_status, omie_path)
+
+    # Minmax over the past window_days (excluding today and tomorrow).
+    past_prices = []
+    for offset in range(1, window_days + 1):
+        d = today - dt.timedelta(days=offset)
         vec = _extract_day(df_pt, d)
-        if vec is None:
-            multi_payload.append(
-                {"date": d.isoformat(), "data": "not_available", "values": []}
-            )
-            logging.debug("Day %s not in response (expected for far lookahead).", d)
-        else:
-            multi_payload.append(
-                {"date": d.isoformat(), "data": "available", "values": vec}
-            )
-    _atomic_write_json(multi_path, multi_payload)
-    available = sum(1 for r in multi_payload if r["data"] == "available")
-    logging.info(
-        "OMIE multi-day written (%d/%d days available) -> %s",
-        available, len(multi_payload), multi_path,
-    )
+        if vec is not None:
+            past_prices.extend(vec)
+
+    if past_prices:
+        minmax = {"min": min(past_prices), "max": max(past_prices)}
+        _atomic_write_json(minmax_path, minmax)
+        logging.info(
+            "minmax_omie.data: min=%.2f max=%.2f over %d days -> %s",
+            minmax["min"], minmax["max"],
+            len(past_prices) // SLOTS_PER_DAY, minmax_path,
+        )
+    else:
+        logging.warning(
+            "minmax_omie.data: no past-week data available; writing zeros.")
+        _atomic_write_json(minmax_path, {"min": 0.0, "max": 0.0})
 
     return True
 
 
-
+# ---------------------------------------------------------------------------
 # Atomic JSON I/O
-
+# ---------------------------------------------------------------------------
 
 def _atomic_write_json(path: Path, payload, *, pretty: bool = False) -> None:
     """Write JSON to `path.tmp` then rename into place.

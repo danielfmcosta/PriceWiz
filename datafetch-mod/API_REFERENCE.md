@@ -1,14 +1,8 @@
-# `pricewiz_fetch` — API Reference (v2)
+# `pricewiz_fetch` — API Reference
 
-Reference for every public and private symbol in `pricewiz_fetch.py` (merged
-version). Leading underscore = private helper; everything else is part of
-the module's public surface.
-
-**What changed from v1** (summary):
-
-- Added: `load_config`, `_merged`, `resolve_output_dir`, `validate_erse_dataset`, `_fetch_omie_window`, `_extract_day`, `DEFAULT_CONFIG`.
-- Removed: in-process scheduler (`run_scheduler`, `_install_signal_handlers`) and `_fetch_omie_day`. Recurring execution is now owned by systemd timers.
-- Changed: `write_erse` and `write_omie` now take a `config` dict instead of reading module constants. `write_omie` now does one ranged fetch (not two single-day fetches) and emits both the flat and multi-day formats.
+Reference for every public and private symbol in `pricewiz_fetch.py`.
+Leading underscore = private helper; everything else is part of the
+module's public surface.
 
 ---
 
@@ -29,9 +23,9 @@ the module's public surface.
   "log_file": "fetch.log",
   "erse": { "output_file": "erse.data" },
   "omie": {
-    "output_file":    "omie.data",
-    "multi_day_file": "omie_multi.data",
-    "days_ahead":     2
+    "output_file":         "omie.data",
+    "minmax_file":         "minmax_omie.data",
+    "minmax_window_days":  7
   }
 }
 ```
@@ -213,25 +207,27 @@ before `H2`) and delegates to `_hourly_to_96_slots`.
 
 ### `write_omie(config: dict) -> bool`
 
-Fetch today..today+days_ahead in a single request, filter Portugal with the
-positive predicate `CONCEPT == 'PRICE_PT'`, and write **both** output files
-atomically.
+Fetch `[today − minmax_window_days, tomorrow]` in a single request, filter
+Portugal with `CONCEPT == 'PRICE_PT'`, and write two files atomically.
 
 **Files written:**
 
-| File | Format | When |
+| File | Format | Notes |
 |---|---|---|
-| `omie.data` | Flat `[float, × 96]` — today only | Always on success. Preserves the README contract. |
-| `omie_multi.data` | `[{date, data, values}, …]` — today + `days_ahead` days | Always on success. Each record is independently flagged `"available"` or `"not_available"`. |
+| `omie.data` | Flat `[float, × 192]` | Slots 0–95 are today, 96–191 are tomorrow. Tomorrow's half is zero-filled when D+1 is not yet published. |
+| `minmax_omie.data` | `{"min": float, "max": float}` | Min and max over the past `minmax_window_days` of quarter-hour prices, excluding today and tomorrow. |
 
 **Returns `False` if:**
 - The window fetch returned no data, or
 - `CONCEPT == 'PRICE_PT'` filtered everything out, or
 - Today's row isn't in the response.
 
-In any of those cases no file is overwritten; the previous snapshot stays
-in place. Lookahead days that aren't yet published never cause failure —
-they just appear as `"not_available"` in the multi-day file.
+In those cases no file is overwritten; the previous snapshot stays in place.
+Tomorrow not being published is never fatal — the tomorrow half of
+`omie.data` is zero-filled and the run still returns `True`.
+
+If the past `minmax_window_days` window yields zero data (rare), `minmax_omie.data`
+is written as `{"min": 0.0, "max": 0.0}` and a warning is logged.
 
 ---
 
@@ -255,7 +251,9 @@ The rename is POSIX-atomic, so readers never observe a partial file.
 ### `_setup_logging(config: dict, verbose: bool) -> None`
 
 Configure the root logger to write to both `stdout` and
-`output_folder/log_file`. `verbose=True` → `DEBUG`, else `INFO`.
+`output_folder/log_file`. Clears any pre-existing handlers installed by
+imported libraries so the file handler actually attaches. `verbose=True` →
+`DEBUG`, else `INFO`.
 
 ### `main(argv=None) -> None`
 
@@ -293,14 +291,13 @@ main() → load_config() → _setup_logging()
 ```
 main() → load_config() → _setup_logging()
       → write_omie(cfg) → resolve_output_dir()
-                       → _fetch_omie_window(today, today + days_ahead)
+                       → _fetch_omie_window(today - N, tomorrow)
                        → filter  CONCEPT == 'PRICE_PT'
-                       → _extract_day(today) → _hourly_to_96_slots()
-                       → _atomic_write_json(omie.data)
-                       → for each day in window:
-                             _extract_day() → (list[float] | None)
-                         assemble [{date, data, values}, …]
-                       → _atomic_write_json(omie_multi.data)
+                       → _extract_day(today)    → _hourly_to_96_slots()
+                       → _extract_day(tomorrow) → _hourly_to_96_slots()  (or zero-fill)
+                       → _atomic_write_json(omie.data)              # 192 floats
+                       → min/max over past N days (excluding today/tomorrow)
+                       → _atomic_write_json(minmax_omie.data)
 ```
 
 **Full run** (no flags): both branches in sequence; exit code is the AND
@@ -316,21 +313,21 @@ After a successful run, the Calculation block reads:
 import json, pathlib
 erse = json.loads((pathlib.Path.home() / ".pricewiz/erse.data").read_text())
 omie = json.loads((pathlib.Path.home() / ".pricewiz/omie.data").read_text())
+#                                                 length 192: today + tomorrow
 
-tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # "V" | "NV" | "C" | "P"
-spot_price     = omie[temporal_index]                                  # float, EUR/MWh
+# Today
+tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV / C / P
+spot_price     = omie[temporal_index]                                  # EUR/MWh
+
+# Tomorrow at the same quarter-hour
+spot_price_tomorrow = omie[96 + temporal_index]
+# Check if tomorrow is published:
+tomorrow_published = any(v != 0.0 for v in omie[96:])
 ```
 
-— exactly the pattern the project README prescribes.
-
-For lookahead (`upcoming_sub_label`, multi-day bar charts) read the richer
-sidecar:
+For chart axis scaling or threshold colouring, read the past-week bounds:
 
 ```python
-multi = json.loads((pathlib.Path.home() / ".pricewiz/omie_multi.data").read_text())
-# [{ "date": "2026-04-20", "data": "available",     "values": [...96...] },
-#  { "date": "2026-04-21", "data": "not_available", "values": []        }]
-for record in multi:
-    if record["data"] == "available":
-        ...
+mm = json.loads((pathlib.Path.home() / ".pricewiz/minmax_omie.data").read_text())
+y_min, y_max = mm["min"], mm["max"]   # guard against y_max - y_min == 0.0
 ```
