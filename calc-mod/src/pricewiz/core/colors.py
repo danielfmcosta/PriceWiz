@@ -1,4 +1,4 @@
-def color_map(state, t):
+def color_map_static(state, t):
     t = t.upper()
 
     # -------------------------
@@ -28,6 +28,24 @@ def color_map(state, t):
             return "yellow"  # fallback if NV appears unexpectedly
 
     # -------------------------
+    # SIMPLE
+    # -------------------------
+
+    if t == "SIMPLE":
+        return "blue" #Maybe change latter
+    
+    # -------------------------
     # Default fallback
     # -------------------------
     return "gray"
+
+def color_map_dinamic(omie,min,max):
+    gap=max-min
+    if omie <= (min + gap / 3):
+        return "green"
+    if omie <= (min + gap * 2 / 3):
+        return "yellow"
+    return "red"
+
+
+    

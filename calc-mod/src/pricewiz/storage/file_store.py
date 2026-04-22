@@ -20,5 +20,7 @@ def load_file(name, default):
 def load_data():
     erse = load_file("erse", {})
     omie = load_file("omie", [])
-
-    return erse, omie
+    limits = load_file("minmax_omie", {})
+    min = limits.get("min")
+    max = limits.get("max")
+    return erse, omie, min, max

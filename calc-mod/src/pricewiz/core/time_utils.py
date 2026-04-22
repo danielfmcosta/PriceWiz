@@ -19,4 +19,7 @@ def tariff_type():
     # Example logic (replace with real user config later)
     # Could come from config file, LMDB, or GUI input
 
-    return "CICLO-SEMANAL BI"
+    #return "SIMPLE"
+    #return "CICLO-SEMANAL BI"
+    return "CICLO-SEMANAL TRI"
+    #return "DINAMICO"
