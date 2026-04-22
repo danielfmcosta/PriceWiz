@@ -62,6 +62,30 @@ Dataset format (erse.data)
 }    
 ```
 
+Dataset format (comp.data)
+```json
+{
+  "EDP": {
+        "SIMPLE":"0.400",
+        "BI-PEAK":"0.001",
+        "BI-VALLEY":"0.002",
+        "TRI-PEAK":"0.023",
+        "TRI-SHOULDER":"0.010",
+        "TRI-VALLEY":"0.020"
+   },
+  "GALP": {
+        "SIMPLE":"0.400",
+        "BI-PEAK":"0.001",
+        "BI-VALLEY":"0.002",
+        "TRI-PEAK":"0.023",
+        "TRI-SHOULDER":"0.010",
+        "TRI-VALLEY":"0.020"
+   },
+  ...
+}
+```
+
+
 #### Logic Implementation (Mapping & Extraction)
 The system uses temporal mapping to resolve the current state. The day, season, and tariff type variables act as keys, while the time-of-day determines the vector index.
 
@@ -104,27 +128,3 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart6": "...",
   "barchart3": "..."
 }
-
-comp.data
-
-```json
-{
-  "EDP": {
-        "SIMPLE":"0.400",
-        "BI-PEAK":"0.001",
-        "BI-VALLEY":"0.002",
-        "TRI-PEAK":"0.023",
-        "TRI-SHOULDER":"0.010",
-        "TRI-VALLEY":"0.020"
-   },
-  "GALP": {
-        "SIMPLE":"0.400",
-        "BI-PEAK":"0.001",
-        "BI-VALLEY":"0.002",
-        "TRI-PEAK":"0.023",
-        "TRI-SHOULDER":"0.010",
-        "TRI-VALLEY":"0.020"
-   },
-  ...
-}
-```
