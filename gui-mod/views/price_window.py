@@ -124,6 +124,7 @@ class PriceWindow(QWidget):
         self.info_value_label.setStyleSheet("color: #d14a4a; background: transparent;")
         self.info_value_label.setFont(QFont("Arial", 15))
 
+        layout.addStretch()
         layout.addWidget(self.info_prefix_label)
         layout.addWidget(self.info_value_label)
         layout.addStretch()
@@ -196,10 +197,5 @@ class PriceWindow(QWidget):
         )
 
     def _set_upcoming_label(self, text: str) -> None:
-        if ":" in text:
-            left, right = text.split(":", 1)
-            self.info_prefix_label.setText(left.strip() + ":")
-            self.info_value_label.setText(right.strip())
-        else:
-            self.info_prefix_label.setText(text)
-            self.info_value_label.setText("")
+        self.info_prefix_label.setText(text)
+        self.info_value_label.setText("")

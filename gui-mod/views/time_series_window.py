@@ -74,13 +74,11 @@ class RangeDropdown(QWidget):
             """
         )
 
-        self.action_3h = self.menu.addAction("3h")
         self.action_6h = self.menu.addAction("6h")
         self.action_12h = self.menu.addAction("12h")
         self.action_18h = self.menu.addAction("18h")
         self.action_24h = self.menu.addAction("24h")
 
-        self.action_3h.triggered.connect(lambda: self.setCurrentText("3h"))
         self.action_6h.triggered.connect(lambda: self.setCurrentText("6h"))
         self.action_12h.triggered.connect(lambda: self.setCurrentText("12h"))
         self.action_18h.triggered.connect(lambda: self.setCurrentText("18h"))
@@ -94,7 +92,7 @@ class RangeDropdown(QWidget):
         return self._current_text
 
     def setCurrentText(self, text: str) -> None:
-        if text not in {"3h", "6h", "12h", "18h", "24h"}:
+        if text not in {"6h", "12h", "18h", "24h"}:
             return
 
         if text == self._current_text:
@@ -134,7 +132,7 @@ class ForecastBarChart(QWidget):
         self.setFixedSize(292, 122)
 
     def set_bars(self, bars: list[BarChartEntry]) -> None:
-        self._bars = bars[:12]
+        self._bars = bars
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -165,7 +163,7 @@ class ForecastBarChart(QWidget):
         if max_value <= 0:
             max_value = 1.0
 
-        slot_count = 12
+        slot_count = len(self._bars) if self._bars else 1
         slot_width = chart_width / slot_count
         bar_width = min(18.0, slot_width * 0.68)
         base_y = top_margin + chart_height
@@ -357,13 +355,7 @@ class TimeSeriesWindow(QWidget):
         self._update_labels(range_text)
 
     def _update_labels(self, range_text: str) -> None:
-        if range_text == "3h":
-            self.title_label.setText("Price 3h Forecast")
-            self.start_label.setText("Now")
-            self.middle_label.setText("+1.5h")
-            self.end_label.setText("+3h")
-
-        elif range_text == "6h":
+        if range_text == "6h":
             self.title_label.setText("Price 6h Forecast")
             self.start_label.setText("Now")
             self.middle_label.setText("+3h")

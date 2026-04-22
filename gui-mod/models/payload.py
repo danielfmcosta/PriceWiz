@@ -38,13 +38,9 @@ class BarChartEntry:
 
 @dataclass(frozen=True)
 class PriceWindowPayload:
-    """Payload consumed by the GUI Price Window.
+    """Payload consumed by the GUI.
 
-    This class models the JSON object streamed by the Calculation block to the
-    GUI block.
-
-    The GUI should not know anything about erse.data / omie.data internals.
-    It should only consume the final application-state payload.
+    The GUI should only consume the final application-state payload.
     """
 
     timestamp: str
@@ -55,11 +51,9 @@ class PriceWindowPayload:
     barchart18: list[BarChartEntry]
     barchart12: list[BarChartEntry]
     barchart6: list[BarChartEntry]
-    barchart3: list[BarChartEntry]
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PriceWindowPayload":
-        """Build the payload from a Python dictionary."""
         if not isinstance(data, dict):
             raise TypeError("Payload must be a dictionary.")
 
@@ -72,7 +66,6 @@ class PriceWindowPayload:
             "barchart18",
             "barchart12",
             "barchart6",
-            "barchart3",
         )
 
         missing = [field for field in required_fields if field not in data]
@@ -90,93 +83,124 @@ class PriceWindowPayload:
             barchart18=cls._parse_chart_field(data["barchart18"]),
             barchart12=cls._parse_chart_field(data["barchart12"]),
             barchart6=cls._parse_chart_field(data["barchart6"]),
-            barchart3=cls._parse_chart_field(data["barchart3"]),
         )
 
     @classmethod
     def mock(cls) -> "PriceWindowPayload":
-        """Mock payload for GUI development before real socket integration."""
         return cls.from_dict(
             {
                 "timestamp": "2026/04/20|10:20",
                 "current_omie_price": "0.062",
                 "current_erse_color": "green",
-                "upcoming_sub_label": "Next Price Change: 3 hours",
+                "upcoming_sub_label": "Next price increase at 18:45",
                 "barchart24": [
-                    ["Now", "0.30", "green"],
-                    ["+2h", "0.34", "green"],
-                    ["+4h", "0.37", "green"],
-                    ["+6h", "0.40", "yellow"],
-                    ["+8h", "0.43", "yellow"],
-                    ["+10h", "0.47", "yellow"],
-                    ["+12h", "0.50", "red"],
-                    ["+14h", "0.53", "red"],
-                    ["+16h", "0.49", "red"],
-                    ["+18h", "0.45", "yellow"],
-                    ["+20h", "0.39", "green"],
-                    ["+22h", "0.35", "green"],
+                    ["10:00", "0.30", "green"],
+                    ["11:00", "0.31", "green"],
+                    ["12:00", "0.32", "green"],
+                    ["13:00", "0.33", "green"],
+                    ["14:00", "0.34", "yellow"],
+                    ["15:00", "0.35", "yellow"],
+                    ["16:00", "0.36", "yellow"],
+                    ["17:00", "0.37", "yellow"],
+                    ["18:00", "0.38", "red"],
+                    ["19:00", "0.39", "red"],
+                    ["20:00", "0.40", "red"],
+                    ["21:00", "0.41", "red"],
+                    ["22:00", "0.40", "yellow"],
+                    ["23:00", "0.39", "yellow"],
+                    ["00:00", "0.38", "yellow"],
+                    ["01:00", "0.37", "yellow"],
+                    ["02:00", "0.36", "green"],
+                    ["03:00", "0.35", "green"],
+                    ["04:00", "0.34", "green"],
+                    ["05:00", "0.33", "green"],
+                    ["06:00", "0.32", "green"],
+                    ["07:00", "0.31", "green"],
+                    ["08:00", "0.30", "green"],
+                    ["09:00", "0.29", "green"],
                 ],
                 "barchart18": [
-                    ["Now", "0.30", "green"],
-                    ["+1.5h", "0.33", "green"],
-                    ["+3h", "0.36", "green"],
-                    ["+4.5h", "0.39", "yellow"],
-                    ["+6h", "0.42", "yellow"],
-                    ["+7.5h", "0.45", "yellow"],
-                    ["+9h", "0.48", "red"],
-                    ["+10.5h", "0.51", "red"],
-                    ["+12h", "0.49", "red"],
-                    ["+13.5h", "0.44", "yellow"],
-                    ["+15h", "0.38", "green"],
-                    ["+16.5h", "0.34", "green"],
+                    ["10:00", "0.30", "green"],
+                    ["10:45", "0.31", "green"],
+                    ["11:30", "0.32", "green"],
+                    ["12:15", "0.33", "green"],
+                    ["13:00", "0.34", "yellow"],
+                    ["13:45", "0.35", "yellow"],
+                    ["14:30", "0.36", "yellow"],
+                    ["15:15", "0.37", "yellow"],
+                    ["16:00", "0.38", "red"],
+                    ["16:45", "0.39", "red"],
+                    ["17:30", "0.40", "red"],
+                    ["18:15", "0.41", "red"],
+                    ["19:00", "0.40", "yellow"],
+                    ["19:45", "0.39", "yellow"],
+                    ["20:30", "0.38", "yellow"],
+                    ["21:15", "0.37", "yellow"],
+                    ["22:00", "0.36", "green"],
+                    ["22:45", "0.35", "green"],
+                    ["23:30", "0.34", "green"],
+                    ["00:15", "0.33", "green"],
+                    ["01:00", "0.32", "green"],
+                    ["01:45", "0.31", "green"],
+                    ["02:30", "0.30", "green"],
+                    ["03:15", "0.29", "green"],
                 ],
                 "barchart12": [
-                    ["Now", "0.30", "green"],
-                    ["+1h", "0.31", "green"],
-                    ["+2h", "0.35", "yellow"],
-                    ["+3h", "0.41", "red"],
-                    ["+4h", "0.38", "yellow"],
-                    ["+5h", "0.29", "green"],
-                    ["+6h", "0.21", "green"],
-                    ["+7h", "0.24", "green"],
-                    ["+8h", "0.27", "yellow"],
-                    ["+9h", "0.29", "yellow"],
-                    ["+10h", "0.23", "green"],
-                    ["+11h", "0.26", "green"],
+                    ["10:00", "0.30", "green"],
+                    ["10:30", "0.31", "green"],
+                    ["11:00", "0.32", "green"],
+                    ["11:30", "0.33", "green"],
+                    ["12:00", "0.34", "yellow"],
+                    ["12:30", "0.35", "yellow"],
+                    ["13:00", "0.36", "yellow"],
+                    ["13:30", "0.37", "yellow"],
+                    ["14:00", "0.38", "red"],
+                    ["14:30", "0.39", "red"],
+                    ["15:00", "0.40", "red"],
+                    ["15:30", "0.41", "red"],
+                    ["16:00", "0.40", "yellow"],
+                    ["16:30", "0.39", "yellow"],
+                    ["17:00", "0.38", "yellow"],
+                    ["17:30", "0.37", "yellow"],
+                    ["18:00", "0.36", "green"],
+                    ["18:30", "0.35", "green"],
+                    ["19:00", "0.34", "green"],
+                    ["19:30", "0.33", "green"],
+                    ["20:00", "0.32", "green"],
+                    ["20:30", "0.31", "green"],
+                    ["21:00", "0.30", "green"],
+                    ["21:30", "0.29", "green"],
                 ],
                 "barchart6": [
-                    ["Now", "0.30", "green"],
-                    ["+0.5h", "0.33", "green"],
-                    ["+1h", "0.36", "yellow"],
-                    ["+1.5h", "0.39", "yellow"],
-                    ["+2h", "0.42", "red"],
-                    ["+2.5h", "0.45", "red"],
-                    ["+3h", "0.41", "yellow"],
-                    ["+3.5h", "0.37", "yellow"],
-                    ["+4h", "0.31", "green"],
-                    ["+4.5h", "0.28", "green"],
-                    ["+5h", "0.26", "green"],
-                    ["+5.5h", "0.24", "green"],
-                ],
-                "barchart3": [
-                    ["Now", "0.30", "green"],
-                    ["+15m", "0.31", "green"],
-                    ["+30m", "0.33", "green"],
-                    ["+45m", "0.35", "yellow"],
-                    ["+1h", "0.38", "yellow"],
-                    ["+1h15", "0.40", "red"],
-                    ["+1h30", "0.39", "red"],
-                    ["+1h45", "0.36", "yellow"],
-                    ["+2h", "0.32", "green"],
-                    ["+2h15", "0.29", "green"],
-                    ["+2h30", "0.27", "green"],
-                    ["+2h45", "0.25", "green"],
+                    ["10:00", "0.30", "green"],
+                    ["10:15", "0.31", "green"],
+                    ["10:30", "0.32", "green"],
+                    ["10:45", "0.33", "green"],
+                    ["11:00", "0.34", "yellow"],
+                    ["11:15", "0.35", "yellow"],
+                    ["11:30", "0.36", "yellow"],
+                    ["11:45", "0.37", "yellow"],
+                    ["12:00", "0.38", "red"],
+                    ["12:15", "0.39", "red"],
+                    ["12:30", "0.40", "red"],
+                    ["12:45", "0.41", "red"],
+                    ["13:00", "0.40", "yellow"],
+                    ["13:15", "0.39", "yellow"],
+                    ["13:30", "0.38", "yellow"],
+                    ["13:45", "0.37", "yellow"],
+                    ["14:00", "0.36", "green"],
+                    ["14:15", "0.35", "green"],
+                    ["14:30", "0.34", "green"],
+                    ["14:45", "0.33", "green"],
+                    ["15:00", "0.32", "green"],
+                    ["15:15", "0.31", "green"],
+                    ["15:30", "0.30", "green"],
+                    ["15:45", "0.29", "green"],
                 ],
             }
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert the payload back to a JSON-serializable dictionary."""
         return {
             "timestamp": self.timestamp,
             "current_omie_price": self.current_omie_price,
@@ -186,35 +210,22 @@ class PriceWindowPayload:
             "barchart18": [entry.to_raw() for entry in self.barchart18],
             "barchart12": [entry.to_raw() for entry in self.barchart12],
             "barchart6": [entry.to_raw() for entry in self.barchart6],
-            "barchart3": [entry.to_raw() for entry in self.barchart3],
         }
 
     @property
     def current_price_text(self) -> str:
-        """Direct GUI-facing value for the main price label."""
         return self.current_omie_price
 
     @property
     def circle_color_name(self) -> str:
-        """Direct GUI-facing value for the circle color."""
         return self.current_erse_color
 
     @property
     def next_label_text(self) -> str:
-        """Direct GUI-facing value for the upcoming label."""
         return self.upcoming_sub_label
 
     @staticmethod
     def _parse_chart_field(raw_chart: Any) -> list[BarChartEntry]:
-        """Parse one barchart field from the protocol.
-
-        During early development, the task examples show placeholders such as
-        "..." for some chart fields. To keep the GUI development unblocked,
-        those placeholders are accepted and interpreted as empty lists.
-
-        In the final integrated system, these fields should ideally arrive as
-        valid lists of bars already condensed by the Calculation block.
-        """
         if isinstance(raw_chart, str):
             if raw_chart.strip() == "...":
                 return []

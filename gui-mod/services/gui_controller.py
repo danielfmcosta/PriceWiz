@@ -99,7 +99,6 @@ class GUIController(QObject):
             return
 
         range_map = {
-            "3h": self.current_payload.barchart3,
             "6h": self.current_payload.barchart6,
             "12h": self.current_payload.barchart12,
             "18h": self.current_payload.barchart18,
