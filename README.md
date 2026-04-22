@@ -15,10 +15,12 @@ The `Data Fetch` block acts as the primary ingestor, populating the `~/.pricewiz
 #### Dataset: ERSE Tariff & OMIE Pricing
 Both datasets are standardized into 96-column vectors representing 15-minute intervals. 
 
-* **ERSE Path:** `~/.pricewiz/erse.data` — Contains the tariff matrix (Valley, Peak, etc.).
+**ERSE Path:** `~/.pricewiz/erse.data` — Contains the tariff matrix (Valley, Peak, etc.).
 *      [V, V, V, V....NV, NV, NV, V, V]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
-* **OMIE Path:** `~/.pricewiz/omie.data` — Contains the calculated spot price annotations.
+**OMIE Path:** `~/.pricewiz/omie.data` — Contains the calculated spot price annotations.
 *       [150.17, 144.42,.... 136.55, 132.65, 148.22]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
+*       -5 represents the OMIE from 5 days ago, -4 is 4 days ago, and so on until 0 which is the current day, and +1 is the next day.
+*       Once the data fetch block fetches new data it must rewrite all data.
 
 The use of the `~/.pricewiz/` path ensures that all application-specific data remains within the user's scope while being accessible for high-frequency reads without the overhead of a database engine.
 
@@ -31,7 +33,7 @@ Dataset format (omie.data)
         "-2": [150.17, 144.42,.... 136.55, 132.65, 148.22],
         "-1": [150.17, 144.42,.... 136.55, 132.65, 148.22],
         "0": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "1": [150.17, 144.42,.... 136.55, 132.65, 148.22]
+        "+1": [150.17, 144.42,.... 136.55, 132.65, 148.22]
 }
 ```
 
@@ -84,7 +86,6 @@ Dataset format (comp.data)
   ...
 }
 ```
-
 
 #### Logic Implementation (Mapping & Extraction)
 The system uses temporal mapping to resolve the current state. The day, season, and tariff type variables act as keys, while the time-of-day determines the vector index.
