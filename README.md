@@ -128,5 +128,5 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart18": "...",
   "barchart12": "...",
   "barchart6": "...",
-  "barchart3": "..."
+  "full_barchart": "..."
 }
