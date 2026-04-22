@@ -22,6 +22,19 @@ Both datasets are standardized into 96-column vectors representing 15-minute int
 
 The use of the `~/.pricewiz/` path ensures that all application-specific data remains within the user's scope while being accessible for high-frequency reads without the overhead of a database engine.
 
+Dataset format (omie.data)
+```json
+{
+        "-5": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-4": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-3": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-2": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-1": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "0": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "1": [150.17, 144.42,.... 136.55, 132.65, 148.22]
+}
+```
+
 Dataset format (erse.data)
 ```json
 {
