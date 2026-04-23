@@ -125,6 +125,7 @@ OMIE spot prices or ERSE tariff labels. This is the short version.</p>
 <pre><code>~/.pricewiz/erse.data         ERSE tariff matrix
 ~/.pricewiz/omie.data         OMIE prices for today + tomorrow (192 floats)
 ~/.pricewiz/minmax_omie.data  {&quot;min&quot;: float, &quot;max&quot;: float} over the past week
+~/.pricewiz/suppliers.data    Energy suppliers and their average margins (EUR/kWh)
 </code></pre>
 <p>Files are written atomically. If the file exists, it's complete — never<br>
 partial. You can read at any time without coordination.</p>
@@ -201,6 +202,28 @@ y_max = mm[&quot;max&quot;]    # float, EUR/MWh
 prices move. If the past week's data wasn't available in the OMIE<br>
 response (very rare), both values are <code>0.0</code>; guard against that if you<br>
 divide by <code>(max - min)</code>.</p>
+<h2>suppliers.data</h2>
+<p>Lookup table for the energy retailers offered in the PriceWiz UI. Each<br>
+entry carries a numeric <code>id</code> (the 1–5 selection key the UI uses) and a<br>
+<code>margin</code> in EUR/kWh (the midpoint of that supplier's published margin<br>
+range, to be added on top of the ERSE-regulated base tariff).</p>
+<pre><code class="language-python">suppliers = json.load(open(&quot;/home/you/.pricewiz/suppliers.data&quot;))
+# {
+#   &quot;Luzboa&quot;:        {&quot;id&quot;: 1, &quot;margin&quot;: 0.0065},
+#   &quot;Coopérnico&quot;:    {&quot;id&quot;: 2, &quot;margin&quot;: 0.008},
+#   &quot;Goldenergy&quot;:    {&quot;id&quot;: 3, &quot;margin&quot;: 0.01},
+#   &quot;EDP Comercial&quot;: {&quot;id&quot;: 4, &quot;margin&quot;: 0.015},
+#   &quot;Iberdrola&quot;:     {&quot;id&quot;: 5, &quot;margin&quot;: 0.0125}
+# }
+
+margin = suppliers[&quot;EDP Comercial&quot;][&quot;margin&quot;]    # by name
+# or
+by_id = {s[&quot;id&quot;]: (name, s[&quot;margin&quot;]) for name, s in suppliers.items()}
+name, margin = by_id[4]                           # by numeric id
+</code></pre>
+<p>If the margin values need updating when a supplier changes its rate card,<br>
+edit the <code>SUPPLIERS</code> constant in <code>pricewiz_fetch.py</code> and let the next<br>
+run (or <code>--suppliers-only</code>) regenerate the file.</p>
 <h2>Slot index from a datetime</h2>
 <pre><code class="language-python">def slot_of(t):  # t: datetime.time or datetime.datetime
     return t.hour * 4 + t.minute // 15
@@ -223,8 +246,8 @@ price_later = omie[future_slot]
 </thead>
 <tbody>
 <tr>
-<td><code>erse.data</code></td>
-<td>Weekly (regulatory, almost static)</td>
+<td><code>erse.data</code>, <code>suppliers.data</code></td>
+<td>Weekly (static-ish, regenerated cheaply)</td>
 </tr>
 <tr>
 <td><code>omie.data</code>, <code>minmax_omie.data</code></td>

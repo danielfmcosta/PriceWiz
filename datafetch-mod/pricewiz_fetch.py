@@ -12,6 +12,8 @@ memory-maps:
                                 if not yet published)
   ~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the
                                 past week
+  ~/.pricewiz/suppliers.data    Energy suppliers and their average margins
+                                (EUR/kWh)
 
 Design
 ------
@@ -26,6 +28,7 @@ CLI
     python pricewiz_fetch.py              # populate all files, exit 0/1
     python pricewiz_fetch.py --erse-only
     python pricewiz_fetch.py --omie-only
+    python pricewiz_fetch.py --suppliers-only
     python pricewiz_fetch.py --config /path/to/other.json
     python pricewiz_fetch.py -v           # DEBUG logging
 """
@@ -77,6 +80,9 @@ DEFAULT_CONFIG = {
         "output_file":    "omie.data",          # today + tomorrow, flat 192-float array
         "minmax_file":    "minmax_omie.data",   # {"min": float, "max": float} over last 7 days
         "minmax_window_days": 7,
+    },
+    "suppliers": {
+        "output_file": "suppliers.data",
     },
 }
 
@@ -340,6 +346,66 @@ def write_erse(config: dict) -> bool:
 
 
 # ---------------------------------------------------------------------------
+# Suppliers
+# ---------------------------------------------------------------------------
+
+# Energy retailers available in the PriceWiz UI. Values are the midpoint of
+# the published margin range for each supplier, in EUR/kWh, and are applied
+# on top of the ERSE-regulated base tariff. Source: supplier rate cards,
+# tracked manually. If a supplier changes its margin, update this table and
+# let a fetch run regenerate ~/.pricewiz/suppliers.data.
+SUPPLIERS = {
+    "Luzboa":        {"id": 1, "margin": (0.0050 + 0.0080) / 2},
+    "Coopérnico":    {"id": 2, "margin": (0.0060 + 0.0100) / 2},
+    "Goldenergy":    {"id": 3, "margin": (0.0080 + 0.0120) / 2},
+    "EDP Comercial": {"id": 4, "margin": (0.0120 + 0.0180) / 2},
+    "Iberdrola":     {"id": 5, "margin": (0.0100 + 0.0150) / 2},
+}
+
+
+def build_suppliers_dataset() -> dict:
+    """Return the supplier → {id, margin} table. Pure, no I/O."""
+    return {
+        name: {"id": props["id"], "margin": round(props["margin"], 5)}
+        for name, props in SUPPLIERS.items()
+    }
+
+
+def validate_suppliers_dataset(data: dict) -> None:
+    """Assert shape invariants; raise AssertionError on violation."""
+    assert data, "suppliers dataset is empty"
+    ids_seen = set()
+    for name, props in data.items():
+        assert isinstance(name, str) and name, f"bad supplier name {name!r}"
+        assert set(props.keys()) >= {"id", "margin"}, \
+            f"{name}: missing id/margin (got {list(props.keys())})"
+        assert isinstance(props["id"], int) and props["id"] > 0, \
+            f"{name}: id must be a positive int"
+        assert props["id"] not in ids_seen, f"duplicate id {props['id']}"
+        ids_seen.add(props["id"])
+        assert isinstance(props["margin"], (int, float)), \
+            f"{name}: margin must be numeric"
+        assert 0 <= props["margin"] < 1, \
+            f"{name}: margin {props['margin']} outside sane EUR/kWh range"
+
+
+def write_suppliers(config: dict) -> bool:
+    """Build, validate, and atomically persist suppliers.data. Returns success."""
+    try:
+        out_dir = resolve_output_dir(config)
+        target  = out_dir / config["suppliers"]["output_file"]
+        data = build_suppliers_dataset()
+        validate_suppliers_dataset(data)
+        _atomic_write_json(target, data, pretty=True)
+        logging.info("Suppliers table written (%d entries) -> %s",
+                     len(data), target)
+        return True
+    except Exception:
+        logging.exception("Failed to write suppliers data")
+        return False
+
+
+# ---------------------------------------------------------------------------
 # OMIE
 # ---------------------------------------------------------------------------
 
@@ -537,37 +603,43 @@ def _atomic_write_json(path: Path, payload, *, pretty: bool = False) -> None:
 def _setup_logging(config: dict, verbose: bool) -> None:
     out_dir = resolve_output_dir(config)
     log_path = out_dir / config.get("log_file", "fetch.log")
-    root = logging.getLogger()
-    root.setLevel(logging.DEBUG if verbose else logging.INFO)
-    # Clear any handlers installed by imported libraries before we attach ours
-    for h in list(root.handlers):
-        root.removeHandler(h)
-    fmt = logging.Formatter("%(asctime)s [%(levelname)s] %(message)s")
-    sh = logging.StreamHandler(sys.stdout); sh.setFormatter(fmt); root.addHandler(sh)
-    fh = logging.FileHandler(log_path, encoding="utf-8"); fh.setFormatter(fmt); root.addHandler(fh)
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=[
+            logging.StreamHandler(sys.stdout),
+            logging.FileHandler(log_path, encoding="utf-8"),
+        ],
+    )
 
 
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="PriceWiz data-fetch block (one-shot).")
     parser.add_argument("--config", type=Path, default=None,
                         help="Path to config.json (default: auto-discover).")
-    parser.add_argument("--erse-only", action="store_true",
-                        help="Only regenerate the ERSE tariff matrix.")
-    parser.add_argument("--omie-only", action="store_true",
-                        help="Only refresh OMIE data.")
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument("--erse-only", action="store_true",
+                      help="Only regenerate the ERSE tariff matrix.")
+    only.add_argument("--omie-only", action="store_true",
+                      help="Only refresh OMIE data.")
+    only.add_argument("--suppliers-only", action="store_true",
+                      help="Only regenerate the suppliers table.")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
     _setup_logging(config, args.verbose)
 
-    ok_erse = ok_omie = True
-    if not args.omie_only:
-        ok_erse = write_erse(config)
-    if not args.erse_only:
-        ok_omie = write_omie(config)
+    any_only = args.erse_only or args.omie_only or args.suppliers_only
+    results = []
+    if args.erse_only or not any_only:
+        results.append(write_erse(config))
+    if args.suppliers_only or not any_only:
+        results.append(write_suppliers(config))
+    if args.omie_only or not any_only:
+        results.append(write_omie(config))
 
-    sys.exit(0 if (ok_erse and ok_omie) else 1)
+    sys.exit(0 if all(results) else 1)
 
 
 if __name__ == "__main__":

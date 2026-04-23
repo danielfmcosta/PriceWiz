@@ -16,6 +16,7 @@ with the lookup tables the Calculation block memory-maps.
 | `~/.pricewiz/erse.data` | ERSE tariff matrix (4 cycles × 2 seasons × 3 day-types × 96 slots) | Nested JSON per project README |
 | `~/.pricewiz/omie.data` | OMIE prices for today + tomorrow | Flat `[float, × 192]`; tomorrow half zero-filled if unpublished |
 | `~/.pricewiz/minmax_omie.data` | Min/max OMIE price over the past week | `{"min": float, "max": float}` |
+| `~/.pricewiz/suppliers.data` | Energy suppliers and their average margins (EUR/kWh) | `{name: {"id": int, "margin": float}, …}` |
 | `~/.pricewiz/fetch.log` | Log output | Plain text |
 
 Slot convention: in `omie.data`, index `i ∈ [0, 96)` covers
@@ -57,9 +58,10 @@ pip install OMIEData "pandas<=1.5.3"
 ## Run manually
 
 ```bash
-python pricewiz_fetch.py                       # both files, exit 0/1
+python pricewiz_fetch.py                       # all files, exit 0/1
 python pricewiz_fetch.py --erse-only           # regenerate tariff matrix only
 python pricewiz_fetch.py --omie-only           # refresh OMIE only
+python pricewiz_fetch.py --suppliers-only      # regenerate suppliers table only
 python pricewiz_fetch.py --config other.json   # override config path
 python pricewiz_fetch.py -v                    # DEBUG logging
 ```
@@ -75,6 +77,9 @@ python pricewiz_fetch.py -v                    # DEBUG logging
     "output_file":         "omie.data",
     "minmax_file":         "minmax_omie.data",
     "minmax_window_days":  7
+  },
+  "suppliers": {
+    "output_file": "suppliers.data"
   }
 }
 ```
@@ -121,12 +126,14 @@ journalctl --user -u pricewiz-omie.service -f
 python -m unittest test_pricewiz_fetch.py -v
 ```
 
-30 test cases covering: every ERSE (cycle, season, day-type) permutation,
+39 test cases covering: every ERSE (cycle, season, day-type) permutation,
 validation rejection of malformed matrices, OMIE DST expansion
 (23 / 24 / 25 hour days), config precedence and merge semantics, atomic
-file-write lifecycle, and the `write_omie` behaviour (full-data happy
-path, tomorrow zero-fill, today-missing fatal, minmax-excludes-today,
-empty-history fallback).
+file-write lifecycle, the `write_omie` behaviour (full-data happy path,
+tomorrow zero-fill, today-missing fatal, minmax-excludes-today,
+empty-history fallback), and the suppliers dataset (shape, unique IDs,
+margin computation, validation rejection of duplicates and implausible
+values).
 
 ## Reading from the Calculation block
 
@@ -148,4 +155,8 @@ tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV /
 # Weekly min/max for chart axis scaling
 mm = json.loads((pathlib.Path.home() / ".pricewiz/minmax_omie.data").read_text())
 y_min, y_max = mm["min"], mm["max"]
+
+# Supplier margins (EUR/kWh) — add to the ERSE base tariff for final price
+suppliers = json.loads((pathlib.Path.home() / ".pricewiz/suppliers.data").read_text())
+margin = suppliers["EDP Comercial"]["margin"]   # -> 0.015
 ```

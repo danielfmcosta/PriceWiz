@@ -9,6 +9,7 @@ OMIE spot prices or ERSE tariff labels. This is the short version.
 ~/.pricewiz/erse.data         ERSE tariff matrix
 ~/.pricewiz/omie.data         OMIE prices for today + tomorrow (192 floats)
 ~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the past week
+~/.pricewiz/suppliers.data    Energy suppliers and their average margins (EUR/kWh)
 ```
 
 Files are written atomically. If the file exists, it's complete — never
@@ -85,6 +86,33 @@ prices move. If the past week's data wasn't available in the OMIE
 response (very rare), both values are `0.0`; guard against that if you
 divide by `(max - min)`.
 
+## suppliers.data
+
+Lookup table for the energy retailers offered in the PriceWiz UI. Each
+entry carries a numeric `id` (the 1–5 selection key the UI uses) and a
+`margin` in EUR/kWh (the midpoint of that supplier's published margin
+range, to be added on top of the ERSE-regulated base tariff).
+
+```python
+suppliers = json.load(open("/home/you/.pricewiz/suppliers.data"))
+# {
+#   "Luzboa":        {"id": 1, "margin": 0.0065},
+#   "Coopérnico":    {"id": 2, "margin": 0.008},
+#   "Goldenergy":    {"id": 3, "margin": 0.01},
+#   "EDP Comercial": {"id": 4, "margin": 0.015},
+#   "Iberdrola":     {"id": 5, "margin": 0.0125}
+# }
+
+margin = suppliers["EDP Comercial"]["margin"]    # by name
+# or
+by_id = {s["id"]: (name, s["margin"]) for name, s in suppliers.items()}
+name, margin = by_id[4]                           # by numeric id
+```
+
+If the margin values need updating when a supplier changes its rate card,
+edit the `SUPPLIERS` constant in `pricewiz_fetch.py` and let the next
+run (or `--suppliers-only`) regenerate the file.
+
 ## Slot index from a datetime
 
 ```python
@@ -107,7 +135,7 @@ price_later = omie[future_slot]
 
 | File | How often it's rewritten |
 |---|---|
-| `erse.data` | Weekly (regulatory, almost static) |
+| `erse.data`, `suppliers.data` | Weekly (static-ish, regenerated cheaply) |
 | `omie.data`, `minmax_omie.data` | Every 30 minutes |
 
 If you're polling, once per minute is plenty — the file won't change more

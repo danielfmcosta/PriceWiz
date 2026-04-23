@@ -209,6 +209,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg["omie"]["output_file"], "omie.data")
         self.assertEqual(cfg["omie"]["minmax_file"], "minmax_omie.data")
         self.assertEqual(cfg["omie"]["minmax_window_days"], 7)
+        self.assertEqual(cfg["suppliers"]["output_file"], "suppliers.data")
 
     def test_user_config_overrides(self):
         with tempfile.TemporaryDirectory() as d:
@@ -376,6 +377,69 @@ class TestWriteOmie(unittest.TestCase):
 
             minmax = json.loads((Path(d) / "minmax_omie.data").read_text())
             self.assertEqual(minmax, {"min": 0.0, "max": 0.0})
+
+
+# --------------------------------------------------------------------------
+# Suppliers
+# --------------------------------------------------------------------------
+
+class TestSuppliers(unittest.TestCase):
+    def test_dataset_shape(self):
+        data = pw.build_suppliers_dataset()
+        self.assertEqual(len(data), 5)
+        self.assertIn("Luzboa", data)
+        self.assertIn("EDP Comercial", data)
+        for name, props in data.items():
+            self.assertIn("id", props)
+            self.assertIn("margin", props)
+            self.assertGreater(props["margin"], 0)
+
+    def test_ids_are_unique_and_1_to_5(self):
+        data = pw.build_suppliers_dataset()
+        ids = sorted(props["id"] for props in data.values())
+        self.assertEqual(ids, [1, 2, 3, 4, 5])
+
+    def test_margins_are_midpoints(self):
+        data = pw.build_suppliers_dataset()
+        # EDP Comercial: (0.0120 + 0.0180) / 2 = 0.0150
+        self.assertAlmostEqual(data["EDP Comercial"]["margin"], 0.015)
+        # Luzboa: (0.0050 + 0.0080) / 2 = 0.00650
+        self.assertAlmostEqual(data["Luzboa"]["margin"], 0.00650)
+
+    def test_build_returns_fresh_dict(self):
+        """Mutations to the returned dict must not leak into SUPPLIERS."""
+        data = pw.build_suppliers_dataset()
+        data["Luzboa"]["margin"] = 999.0
+        self.assertNotEqual(pw.SUPPLIERS["Luzboa"]["margin"], 999.0)
+
+    def test_validate_accepts_generated_dataset(self):
+        pw.validate_suppliers_dataset(pw.build_suppliers_dataset())
+
+    def test_validate_rejects_empty(self):
+        with self.assertRaises(AssertionError):
+            pw.validate_suppliers_dataset({})
+
+    def test_validate_rejects_duplicate_ids(self):
+        bad = {
+            "A": {"id": 1, "margin": 0.01},
+            "B": {"id": 1, "margin": 0.02},   # duplicate id
+        }
+        with self.assertRaises(AssertionError):
+            pw.validate_suppliers_dataset(bad)
+
+    def test_validate_rejects_implausible_margin(self):
+        bad = {"X": {"id": 1, "margin": 5.0}}   # 5 EUR/kWh would be insane
+        with self.assertRaises(AssertionError):
+            pw.validate_suppliers_dataset(bad)
+
+    def test_write_suppliers_produces_valid_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
+            self.assertTrue(pw.write_suppliers(cfg))
+            data = json.loads((Path(d) / "suppliers.data").read_text())
+            pw.validate_suppliers_dataset(data)
+            # Round-trip also preserves the 5 entries
+            self.assertEqual(len(data), 5)
 
 
 if __name__ == "__main__":
