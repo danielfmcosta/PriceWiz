@@ -18,7 +18,7 @@ class WifiWindow(QWidget):
 
         self.system_actions = system_actions
 
-        self.setFixedSize(320, 240)
+        self.setMinimumSize(320, 240)
         self.setObjectName("wifiWindow")
 
         self._setup_ui()
@@ -28,43 +28,39 @@ class WifiWindow(QWidget):
         self.setStyleSheet("background-color: black;")
 
         main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(12, 6, 12, 10)
-        main_layout.setSpacing(0)
+        main_layout.setContentsMargins(16, 14, 16, 14)
+        main_layout.setSpacing(12)
         self.setLayout(main_layout)
 
         top_bar = self._build_top_bar()
         main_layout.addLayout(top_bar)
 
-        main_layout.addSpacing(18)
+        main_layout.addSpacing(12)
 
         self.status_label = QLabel("")
         self.status_label.setAlignment(Qt.AlignCenter)
         self.status_label.setStyleSheet("color: white; background: transparent;")
-        self.status_label.setFont(QFont("Arial", 18, QFont.Bold))
+        self.status_label.setFont(QFont("Arial", 26, QFont.Bold))
         main_layout.addWidget(self.status_label)
 
-        main_layout.addSpacing(6)
+        main_layout.addSpacing(4)
 
         self.ssid_label = QLabel("")
         self.ssid_label.setAlignment(Qt.AlignCenter)
         self.ssid_label.setStyleSheet("color: #cfcfcf; background: transparent;")
-        self.ssid_label.setFont(QFont("Arial", 11))
+        self.ssid_label.setFont(QFont("Arial", 18))
         self.ssid_label.setWordWrap(True)
         main_layout.addWidget(self.ssid_label)
 
-        main_layout.addSpacing(20)
+        main_layout.addStretch()
 
         self.toggle_button = self._create_menu_button("")
         self.toggle_button.clicked.connect(self._toggle_wifi)
         main_layout.addWidget(self.toggle_button, alignment=Qt.AlignHCenter)
 
-        main_layout.addSpacing(8)
-
         self.refresh_button = self._create_menu_button("Refresh Status")
         self.refresh_button.clicked.connect(self.refresh_wifi_status)
         main_layout.addWidget(self.refresh_button, alignment=Qt.AlignHCenter)
-
-        main_layout.addSpacing(8)
 
         self.back_button = self._create_menu_button("Exit / Back")
         main_layout.addWidget(self.back_button, alignment=Qt.AlignHCenter)
@@ -74,7 +70,7 @@ class WifiWindow(QWidget):
     def _build_top_bar(self) -> QHBoxLayout:
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(8)
 
         self.wifi_icon = WifiIcon()
         self.battery_icon = BatteryIcon()
@@ -88,7 +84,7 @@ class WifiWindow(QWidget):
     def _create_menu_button(self, text: str) -> QPushButton:
         button = QPushButton(text)
         button.setCursor(Qt.PointingHandCursor)
-        button.setFixedSize(280, 34)
+        button.setFixedSize(420, 52)
         button.setStyleSheet(
             """
             QPushButton {
@@ -96,7 +92,7 @@ class WifiWindow(QWidget):
                 color: #2b2b2b;
                 border: none;
                 border-radius: 0px;
-                font-size: 12px;
+                font-size: 18px;
                 font-weight: 500;
                 text-align: center;
             }

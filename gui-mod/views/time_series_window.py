@@ -30,16 +30,17 @@ class RangeDropdown(QWidget):
 
         self.button = QPushButton(self._current_text)
         self.button.setCursor(Qt.PointingHandCursor)
-        self.button.setFixedSize(60, 22)
+        self.button.setFixedSize(96, 34)
         self.button.setStyleSheet(
             """
             QPushButton {
                 color: white;
                 background-color: #121212;
                 border: 1px solid #4a4a4a;
-                border-radius: 5px;
-                padding: 0px 14px 0px 8px;
-                font-size: 12px;
+                border-radius: 8px;
+                padding: 0px 24px 0px 24px;
+                font-size: 16px;
+                font-weight: 500;
                 text-align: center;
             }
             QPushButton:hover {
@@ -63,9 +64,10 @@ class RangeDropdown(QWidget):
                 color: white;
                 border: 1px solid #4a4a4a;
                 padding: 4px 0px;
+                font-size: 15px;
             }
             QMenu::item {
-                padding: 6px 16px 6px 12px;
+                padding: 8px 22px 8px 22px;
                 background-color: transparent;
             }
             QMenu::item:selected {
@@ -110,7 +112,7 @@ class RangeDropdown(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
-        arrow_x = self.button.x() + self.button.width() - 9
+        arrow_x = self.button.x() + self.button.width() - 12
         arrow_y = self.button.y() + (self.button.height() // 2) + 1
 
         painter.setPen(Qt.NoPen)
@@ -126,13 +128,19 @@ class RangeDropdown(QWidget):
 
 
 class ForecastBarChart(QWidget):
+    LEFT_MARGIN = 64
+    RIGHT_MARGIN = 20
+    TOP_MARGIN = 14
+    BOTTOM_MARGIN = 46
+    BAR_COUNT = 24
+
     def __init__(self) -> None:
         super().__init__()
         self._bars: list[BarChartEntry] = []
-        self.setFixedSize(292, 122)
+        self.setFixedSize(740, 320)
 
     def set_bars(self, bars: list[BarChartEntry]) -> None:
-        self._bars = bars
+        self._bars = bars[: self.BAR_COUNT]
         self.update()
 
     def paintEvent(self, event) -> None:
@@ -141,10 +149,10 @@ class ForecastBarChart(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
 
-        left_margin = 28
-        right_margin = 10
-        top_margin = 8
-        bottom_margin = 26
+        left_margin = self.LEFT_MARGIN
+        right_margin = self.RIGHT_MARGIN
+        top_margin = self.TOP_MARGIN
+        bottom_margin = self.BOTTOM_MARGIN
 
         chart_width = self.width() - left_margin - right_margin
         chart_height = self.height() - top_margin - bottom_margin
@@ -163,28 +171,29 @@ class ForecastBarChart(QWidget):
         if max_value <= 0:
             max_value = 1.0
 
-        slot_count = len(self._bars) if self._bars else 1
+        slot_count = self.BAR_COUNT
         slot_width = chart_width / slot_count
-        bar_width = min(18.0, slot_width * 0.68)
+        bar_width = min(34.0, slot_width * 0.82)
         base_y = top_margin + chart_height
 
         first_bar_value = real_values[0] if real_values else 0.0
         first_bar_normalized = first_bar_value / max_value if max_value > 0 else 0.0
-        first_bar_height = max(12.0, chart_height * first_bar_normalized * 0.88) if real_values else 12.0
+        first_bar_height = max(26.0, chart_height * first_bar_normalized * 0.94)
         first_bar_top_y = base_y - first_bar_height
 
         first_bar_x = left_margin + (slot_width - bar_width) / 2.0
-        label_x = max(2, int(first_bar_x - 34))
+        label_x = max(2, int(first_bar_x - 85))
 
         label_pen = QPen(QColor("#d6d6d6"))
         label_pen.setWidthF(1.0)
         painter.setPen(label_pen)
+        painter.setFont(QFont("Arial", 15))
 
         baseline_y = int(base_y)
-        top_label_y = int(first_bar_top_y + 4)
+        top_label_y = int(first_bar_top_y + 6)
 
-        painter.drawText(label_x, baseline_y, "0.00")
-        painter.drawText(label_x, top_label_y, f"{first_bar_value:.2f}")
+        painter.drawText(label_x, baseline_y, "0.000")
+        painter.drawText(label_x, top_label_y, f"{first_bar_value:.3f}")
 
         for index in range(slot_count):
             x = left_margin + index * slot_width + (slot_width - bar_width) / 2.0
@@ -197,19 +206,19 @@ class ForecastBarChart(QWidget):
                     value = 0.0
 
                 normalized = value / max_value if max_value > 0 else 0.0
-                bar_height = max(12.0, chart_height * normalized * 0.88)
+                bar_height = max(26.0, chart_height * normalized * 0.94)
                 y = base_y - bar_height
 
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor(self._map_bar_color(bar.color)))
-                painter.drawRoundedRect(QRectF(x, y, bar_width, bar_height), 3.2, 3.2)
+                painter.drawRoundedRect(QRectF(x, y, bar_width, bar_height), 6.0, 6.0)
             else:
-                placeholder_height = chart_height * (0.24 + 0.045 * (index % 4))
+                placeholder_height = chart_height * 0.24
                 y = base_y - placeholder_height
 
                 painter.setPen(Qt.NoPen)
                 painter.setBrush(QColor("#1f1f1f"))
-                painter.drawRoundedRect(QRectF(x, y, bar_width, placeholder_height), 3.2, 3.2)
+                painter.drawRoundedRect(QRectF(x, y, bar_width, placeholder_height), 6.0, 6.0)
 
         painter.end()
 
@@ -224,11 +233,119 @@ class ForecastBarChart(QWidget):
         return color_map.get(color_name.lower(), "#39d07a")
 
 
+class TimeAxisRow(QWidget):
+    def __init__(self) -> None:
+        super().__init__()
+        self._bars: list[BarChartEntry] = []
+        self._range_text = "24h"
+        self.setFixedSize(740, 34)
+        
+    def set_range(self, range_text: str) -> None:
+        self._range_text = range_text
+        self.update()
+
+    def set_bars(self, bars: list[BarChartEntry]) -> None:
+        self._bars = bars[: ForecastBarChart.BAR_COUNT]
+        self.update()
+
+    @staticmethod
+    def _hour_label_from_timestamp(timestamp_label: str) -> str:
+        text = timestamp_label.strip()
+
+        if ":" in text:
+            hour_part = text.split(":", 1)[0].strip()
+        else:
+            hour_part = text.strip()
+
+        try:
+            hour_int = int(hour_part)
+            return f"{hour_int:02d}h"
+        except ValueError:
+            return text
+
+    @staticmethod
+    def _hour_key_from_timestamp(timestamp_label: str) -> str:
+        text = timestamp_label.strip()
+        if ":" in text:
+            return text.split(":", 1)[0].strip()
+        return text
+    
+    @staticmethod
+    def _is_full_hour_timestamp(timestamp_label: str) -> bool:
+        text = timestamp_label.strip()
+
+        if ":" not in text:
+            return True
+
+        parts = text.split(":", 1)
+        minute_part = parts[1].strip()
+
+        return minute_part == "00"
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+
+        left_margin = ForecastBarChart.LEFT_MARGIN
+        right_margin = ForecastBarChart.RIGHT_MARGIN
+        slot_count = ForecastBarChart.BAR_COUNT
+        inner_width = self.width() - left_margin - right_margin
+        slot_width = inner_width / slot_count
+
+        painter.setPen(QColor("white"))
+        painter.setFont(QFont("Arial", 12))
+
+        previous_hour_key: str | None = None
+
+        for index in range(slot_count):
+            if index >= len(self._bars):
+                continue
+            
+            timestamp_label = self._bars[index].timestamp_label
+            current_hour_key = self._hour_key_from_timestamp(timestamp_label)
+
+            if (
+                self._range_text == "6h"
+                and index == 0
+                and not self._is_full_hour_timestamp(timestamp_label)
+            ):
+                continue
+
+            try:
+                current_hour_int = int(current_hour_key)
+            except ValueError:
+                continue
+
+            if self._range_text in {"12h", "18h", "24h"} and current_hour_int % 2 != 0:
+                continue
+
+            if current_hour_key == previous_hour_key:
+                continue
+
+            previous_hour_key = current_hour_key
+            display_label = self._hour_label_from_timestamp(timestamp_label)
+
+            label_width = slot_width * 2.2
+
+            text_rect = QRectF(
+                left_margin + index * slot_width - (label_width - slot_width) / 2,
+                0,
+                label_width,
+                self.height(),
+            )
+            painter.drawText(text_rect, Qt.AlignHCenter | Qt.AlignTop, display_label)
+
+        painter.end()
+
+
 class TimeSeriesWindow(QWidget):
     def __init__(self) -> None:
         super().__init__()
 
-        self.setFixedSize(320, 240)
+        self.setMinimumSize(320, 240)
         self.setObjectName("timeSeriesWindow")
         self._setup_ui()
 
@@ -236,28 +353,29 @@ class TimeSeriesWindow(QWidget):
         self.setStyleSheet("background-color: black;")
 
         main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(8, 6, 8, 6)
-        main_layout.setSpacing(2)
+        main_layout.setContentsMargins(18, 16, 18, 16)
+        main_layout.setSpacing(0)
         self.setLayout(main_layout)
 
         main_layout.addLayout(self._build_top_bar())
-        main_layout.addSpacing(2)
+        main_layout.addStretch(1)
         main_layout.addLayout(self._build_title_row())
-        main_layout.addSpacing(2)
+        main_layout.addSpacing(14)
 
         self.chart_widget = ForecastBarChart()
         main_layout.addWidget(self.chart_widget, alignment=Qt.AlignHCenter)
 
-        main_layout.addSpacing(0)
-        main_layout.addLayout(self._build_labels_row())
+        main_layout.addSpacing(-10)
+        self.time_axis = TimeAxisRow()
+        main_layout.addWidget(self.time_axis, alignment=Qt.AlignHCenter)
 
-        main_layout.addStretch()
+        main_layout.addStretch(2)
         main_layout.addLayout(self._build_bottom_row())
 
     def _build_top_bar(self) -> QHBoxLayout:
         layout = QHBoxLayout()
         layout.setContentsMargins(4, 0, 4, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(10)
 
         self.wifi_icon = WifiIcon()
         self.battery_icon = BatteryIcon()
@@ -277,36 +395,11 @@ class TimeSeriesWindow(QWidget):
 
         self.title_label = QLabel("Price 24h Forecast")
         self.title_label.setStyleSheet("color: white; background: transparent;")
-        self.title_label.setFont(QFont("Arial", 16))
+        self.title_label.setFont(QFont("Arial", 28))
 
         layout.addStretch()
         layout.addWidget(self.title_label)
         layout.addStretch()
-
-        return layout
-
-    def _build_labels_row(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-        layout.setContentsMargins(28, -4, 22, 0)
-        layout.setSpacing(0)
-
-        self.start_label = QLabel("Now")
-        self.middle_label = QLabel("+12h")
-        self.end_label = QLabel("+24h")
-
-        self.start_label.setStyleSheet("color: white; background: transparent;")
-        self.middle_label.setStyleSheet("color: white; background: transparent;")
-        self.end_label.setStyleSheet("color: white; background: transparent;")
-
-        self.start_label.setFont(QFont("Arial", 11))
-        self.middle_label.setFont(QFont("Arial", 11))
-        self.end_label.setFont(QFont("Arial", 11))
-
-        layout.addWidget(self.start_label, alignment=Qt.AlignLeft)
-        layout.addStretch()
-        layout.addWidget(self.middle_label, alignment=Qt.AlignCenter)
-        layout.addStretch()
-        layout.addWidget(self.end_label, alignment=Qt.AlignRight)
 
         return layout
 
@@ -323,7 +416,7 @@ class TimeSeriesWindow(QWidget):
             color: white;
             background: transparent;
             border: none;
-            font-size: 12px;
+            font-size: 18px;
             padding: 0px;
         }
         QPushButton:hover {
@@ -341,8 +434,8 @@ class TimeSeriesWindow(QWidget):
         self.next_button.setCursor(Qt.ArrowCursor)
         self.next_button.setEnabled(False)
 
-        self.prev_button.setFixedHeight(20)
-        self.next_button.setFixedHeight(20)
+        self.prev_button.setFixedHeight(30)
+        self.next_button.setFixedHeight(30)
 
         layout.addWidget(self.prev_button, alignment=Qt.AlignLeft | Qt.AlignBottom)
         layout.addStretch()
@@ -352,29 +445,16 @@ class TimeSeriesWindow(QWidget):
 
     def update_chart(self, bars: list[BarChartEntry], range_text: str) -> None:
         self.chart_widget.set_bars(bars)
+        self.time_axis.set_bars(bars)
+        self.time_axis.set_range(range_text)
         self._update_labels(range_text)
 
     def _update_labels(self, range_text: str) -> None:
         if range_text == "6h":
             self.title_label.setText("Price 6h Forecast")
-            self.start_label.setText("Now")
-            self.middle_label.setText("+3h")
-            self.end_label.setText("+6h")
-
         elif range_text == "12h":
             self.title_label.setText("Price 12h Forecast")
-            self.start_label.setText("Now")
-            self.middle_label.setText("+6h")
-            self.end_label.setText("+12h")
-
         elif range_text == "18h":
             self.title_label.setText("Price 18h Forecast")
-            self.start_label.setText("Now")
-            self.middle_label.setText("+9h")
-            self.end_label.setText("+18h")
-
         else:  # 24h
             self.title_label.setText("Price 24h Forecast")
-            self.start_label.setText("Now")
-            self.middle_label.setText("+12h")
-            self.end_label.setText("+24h")

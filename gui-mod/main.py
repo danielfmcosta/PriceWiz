@@ -34,6 +34,10 @@ def main() -> int:
         window.showFullScreen()
     else:
         window.show()
+        window.move(
+            (app.primaryScreen().geometry().width() - window.width()) // 2,
+            (app.primaryScreen().geometry().height() - window.height()) // 2,
+        )
 
     exit_code = app.exec()
     controller.shutdown()

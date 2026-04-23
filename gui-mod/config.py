@@ -4,8 +4,8 @@ from pathlib import Path
 APP_NAME = "PriceWiz"
 
 # GUI
-WINDOW_WIDTH = 320
-WINDOW_HEIGHT = 240
+WINDOW_WIDTH = 800
+WINDOW_HEIGHT = 480
 FULLSCREEN = False  
 
 # UNIX socket

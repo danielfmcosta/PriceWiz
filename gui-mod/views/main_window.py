@@ -1,4 +1,3 @@
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QMainWindow, QWidget, QVBoxLayout, QStackedWidget
 
 from views.price_window import PriceWindow
@@ -19,7 +18,9 @@ class MainWindow(QMainWindow):
 
         self.setStyleSheet("background-color: black;")
         self.setWindowTitle(APP_NAME)
+
         self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
+        self.setMinimumSize(WINDOW_WIDTH, WINDOW_HEIGHT)
 
         self._setup_ui()
 
@@ -48,8 +49,4 @@ class MainWindow(QMainWindow):
         self.stack.addWidget(self.brightness_window)
         self.stack.addWidget(self.wifi_window)
 
-        layout.addStretch()
-        layout.addWidget(self.stack, alignment=Qt.AlignCenter)
-        layout.addStretch()
-
-        self.setMinimumSize(WINDOW_WIDTH, WINDOW_HEIGHT)
+        layout.addWidget(self.stack)

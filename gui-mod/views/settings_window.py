@@ -18,7 +18,7 @@ class SettingsWindow(QWidget):
 
         self.system_actions = system_actions
 
-        self.setFixedSize(320, 240)
+        self.setMinimumSize(320, 240)
         self.setObjectName("settingsWindow")
 
         self._setup_ui()
@@ -27,20 +27,20 @@ class SettingsWindow(QWidget):
         self.setStyleSheet("background-color: black;")
 
         main_layout = QVBoxLayout()
-        main_layout.setContentsMargins(12, 6, 12, 10)
-        main_layout.setSpacing(8)
+        main_layout.setContentsMargins(16, 14, 16, 14)
+        main_layout.setSpacing(12)
         self.setLayout(main_layout)
 
         top_bar = self._build_top_bar()
         main_layout.addLayout(top_bar)
-
+        
         title = QLabel("⚙ SETTINGS")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("color: white; background: transparent;")
-        title.setFont(QFont("Arial", 18, QFont.Bold))
+        title.setFont(QFont("Arial", 26, QFont.Bold))
         main_layout.addWidget(title)
 
-        main_layout.addSpacing(6)
+        main_layout.addSpacing(10)
 
         self.wifi_button = self._create_menu_button("Wi-Fi Setup")
         self.display_button = self._create_menu_button("Display && Brightness")
@@ -50,15 +50,19 @@ class SettingsWindow(QWidget):
         self._update_audio_button_text()
         self.audio_button.clicked.connect(self._toggle_audio_alerts)
 
+        main_layout.addStretch()
+
         main_layout.addWidget(self.wifi_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.display_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.audio_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.back_button, alignment=Qt.AlignHCenter)
 
+        main_layout.addStretch()
+
     def _build_top_bar(self) -> QHBoxLayout:
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(4)
+        layout.setSpacing(8)
 
         self.wifi_icon = WifiIcon()
         self.battery_icon = BatteryIcon()
@@ -72,7 +76,7 @@ class SettingsWindow(QWidget):
     def _create_menu_button(self, text: str) -> QPushButton:
         button = QPushButton(text)
         button.setCursor(Qt.PointingHandCursor)
-        button.setFixedSize(280, 34)
+        button.setFixedSize(420, 52)
         button.setStyleSheet(
             """
             QPushButton {
@@ -80,7 +84,7 @@ class SettingsWindow(QWidget):
                 color: #2b2b2b;
                 border: none;
                 border-radius: 0px;
-                font-size: 12px;
+                font-size: 18px;
                 font-weight: 500;
                 text-align: center;
             }
