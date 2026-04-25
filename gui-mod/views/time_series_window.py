@@ -307,11 +307,7 @@ class TimeAxisRow(QWidget):
             timestamp_label = self._bars[index].timestamp_label
             current_hour_key = self._hour_key_from_timestamp(timestamp_label)
 
-            if (
-                self._range_text == "6h"
-                and index == 0
-                and not self._is_full_hour_timestamp(timestamp_label)
-            ):
+            if self._range_text == "6h" and not self._is_full_hour_timestamp(timestamp_label):
                 continue
 
             try:
