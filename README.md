@@ -13,30 +13,12 @@ The `GUI`  directly executes system-level commands to manage hardware (brightnes
 The `Data Fetch` block acts as the primary ingestor, populating the `~/.pricewiz/` directory with structural and market data. The `Calculation` block maps these files into its memory space, treating the data as lookup tables.
 
 #### Dataset: ERSE Tariff & OMIE Pricing
-Both datasets are standardized into 96-column vectors representing 15-minute intervals. 
+The `Data Fetch` block serves as the system's primary ingestor, synchronizing remote market data into the `~/.pricewiz/` directory. The `Calculation` block treats these local files as memory-mapped lookup tables, ensuring deterministic access times.
 
-**ERSE Path:** `~/.pricewiz/erse.data` — Contains the tariff matrix (Valley, Peak, etc.).
-- [V, V, V, V....NV, NV, NV, V, V]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
-  
-**OMIE Path:** `~/.pricewiz/omie.data` — Contains the calculated spot price annotations.
-- [150.17, 144.42,.... 136.55, 132.65, 148.22]   corresponding to each 15 minute segment of the day [0,1,2,...95,96]
-- -5 represents the OMIE from 5 days ago, -4 is 4 days ago, and so on until 0 which is the current day, and +1 is the next day.
-- Once the data fetch block fetches new data it must rewrite all data.
+All temporal datasets are normalized into 96-column vectors, representing 15-minute segments across a 24-hour cycle [0, 1, 2, ..., 95].
 
-The use of the `~/.pricewiz/` path ensures that all application-specific data remains within the user's scope while being accessible for high-frequency reads without the overhead of a database engine.
-
-Dataset format (omie.data)
-```json
-{
-        "-5": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "-4": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "-3": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "-2": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "-1": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "0": [150.17, 144.42,.... 136.55, 132.65, 148.22],
-        "+1": [150.17, 144.42,.... 136.55, 132.65, 148.22]
-}
-```
+**ERSE Dataset:** `~/.pricewiz/erse.data` 
+- Contains the structural tariff matrices. Segments are labeled by state: V (Valley), NV (Non-Valley), C (Medium/Cheias), and P (Peak).
 
 Dataset format (erse.data)
 ```json
@@ -64,6 +46,29 @@ Dataset format (erse.data)
         "CICLO-DIARIO BI": {...
 }    
 ```
+  
+**OMIE Dataset:** `~/.pricewiz/omie.data` 
+- Provides a rolling 7-day window of spot prices. Keys represent relative day offsets:
+- -5 to -1: Historical data (5 days ago through yesterday).
+- 0: Current day.
+- +1: Forecasted data for the following day.
+- Note: The Data Fetch block performs an atomic overwrite of the entire JSON structure upon each update to ensure data integrity across the temporal window.
+
+Dataset format (omie.data)
+```json
+{
+        "-5": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-4": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-3": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-2": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "-1": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "0": [150.17, 144.42,.... 136.55, 132.65, 148.22],
+        "+1": [150.17, 144.42,.... 136.55, 132.65, 148.22]
+}
+```
+
+**Company Dataset:** `~/.pricewiz/comp.data` 
+Stores commercial reference values for various energy providers (EDP, GALP, etc.) across different cycle types (Simple, Bi-Horário, Tri-Horário). 
 
 Dataset format (comp.data)
 ```json
@@ -92,19 +97,18 @@ Dataset format (comp.data)
 The system uses temporal mapping to resolve the current state. The day, season, and tariff type variables act as keys, while the time-of-day determines the vector index.
 
 ```python
-# System state acquisition from the local path
+# Initialization of memory-mapped datasets
 dataset_erse = read("~/.pricewiz/erse.data")
 dataset_omie = read("~/.pricewiz/omie.data")
 
-temporal_index = current_time_to_index(96) # Maps 00:00-23:59 to 0-95
+# Resolution of temporal index (15-min granularity)
+# Example: 10:20 AM maps to index 41
+temporal_index = current_time_to_index(96) 
 
-# Require functions to get the season and user tariff type
-tariff_type = get_tarifftype()
-season = get_season()
-
-# Logic mapping
-tariff_segment = dataset_erse[tariff_type][season][day_type][temporal_index]
-spot_price = dataset_omie[temporal_index]
+# State Extraction
+# omie_price refers to Day 0 (Current)
+omie_price = dataset_omie["0"][temporal_index]
+tariff_state = dataset_erse[tariff_type][season][day_type][temporal_index]
 ```
 
 ### GUI & OS Integration
@@ -128,5 +132,4 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart18": "...",
   "barchart12": "...",
   "barchart6": "...",
-  "full_barchart": "..."
 }
