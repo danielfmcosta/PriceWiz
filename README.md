@@ -133,6 +133,7 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart12": "...",
   "barchart6": "...",
 }
+```
 
 All requests sent from the GUI to the `Calculation` block must include a JSON payload containing the user's energy profile. This ensures calculations are tailored to the specific provider, tariff structure, and geographical location.
 
