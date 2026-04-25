@@ -1,0 +1,377 @@
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QWidget,
+    QVBoxLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QFrame,
+    QListWidget,
+    QListWidgetItem,
+    QScroller,
+    QLineEdit,
+)
+
+from views.components.top_bar import WifiIcon, BatteryIcon
+from services.system_actions import SystemActions
+
+
+class TouchDropdown(QWidget):
+    currentTextChanged = Signal(str)
+
+    ITEM_HEIGHT = 30
+    MIN_POPUP_HEIGHT = 60
+
+    def __init__(self, items: list[str], max_visible_items: int = 4) -> None:
+        super().__init__()
+
+        self.items = items
+        self.max_visible_items = max_visible_items
+        self.current_index = 0
+
+        self.button = QPushButton(items[0] if items else "")
+        self.button.setCursor(Qt.PointingHandCursor)
+        self.button.setFixedHeight(30)
+        self.button.clicked.connect(self._toggle_popup)
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self.button)
+        self.setLayout(layout)
+
+        self.popup = QFrame()
+        self.popup.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        self.popup.hide()
+
+        popup_layout = QVBoxLayout()
+        popup_layout.setContentsMargins(0, 0, 0, 0)
+        popup_layout.setSpacing(0)
+        self.popup.setLayout(popup_layout)
+
+        self.list_widget = QListWidget()
+        self.list_widget.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.list_widget.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+        QScroller.grabGesture(self.list_widget.viewport(), QScroller.TouchGesture)
+        QScroller.grabGesture(self.list_widget.viewport(), QScroller.LeftMouseButtonGesture)
+
+        for item_text in items:
+            self.list_widget.addItem(QListWidgetItem(item_text))
+
+        self.list_widget.itemClicked.connect(self._select_item)
+        self.list_widget.itemPressed.connect(self._select_item)
+
+        popup_layout.addWidget(self.list_widget)
+        self._apply_style()
+
+    def _apply_style(self) -> None:
+        self.button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #cfcfcf;
+                color: #2b2b2b;
+                border: none;
+                padding-left: 8px;
+                text-align: left;
+                font-size: 12px;
+                font-weight: 500;
+            }
+            QPushButton:pressed {
+                background-color: #bdbdbd;
+            }
+            """
+        )
+
+        self.popup.setStyleSheet(
+            """
+            QFrame {
+                background-color: #cfcfcf;
+                border: 1px solid #9a9a9a;
+            }
+            QListWidget {
+                background-color: #cfcfcf;
+                color: #2b2b2b;
+                border: none;
+                font-size: 12px;
+            }
+            QListWidget::item {
+                height: 30px;
+                padding-left: 8px;
+            }
+            QListWidget::item:selected {
+                background-color: #bdbdbd;
+                color: #2b2b2b;
+            }
+            """
+        )
+
+    def _toggle_popup(self) -> None:
+        if self.popup.isVisible():
+            self.popup.hide()
+        else:
+            self._show_popup()
+
+    def _show_popup(self) -> None:
+        visible_items = min(len(self.items), self.max_visible_items)
+        desired_height = visible_items * self.ITEM_HEIGHT
+
+        main_window = self.window()
+        global_pos = self.mapToGlobal(self.rect().bottomLeft())
+        local_pos = main_window.mapFromGlobal(global_pos)
+
+        x = local_pos.x()
+        y = local_pos.y()
+
+        available_height_below = main_window.height() - y - 4
+        popup_height = min(desired_height, available_height_below)
+
+        if popup_height < self.MIN_POPUP_HEIGHT:
+            popup_height = self.MIN_POPUP_HEIGHT
+
+        self.popup.setParent(main_window)
+        self.popup.setGeometry(x, y, self.width(), popup_height)
+        self.popup.show()
+        self.popup.raise_()
+
+    def _select_item(self, item: QListWidgetItem) -> None:
+        self.current_index = self.list_widget.row(item)
+        self.button.setText(item.text())
+        self.popup.hide()
+        self.currentTextChanged.emit(item.text())
+
+    def currentText(self) -> str:
+        return self.button.text()
+
+
+class EnergyProfileWindow(QWidget):
+    SECTION_TITLE_FONT_SIZE = 18
+
+    CONTRACTED_POWER_OPTIONS = [
+        "1.15 kVA", "2.30 kVA", "3.45 kVA", "4.60 kVA", "5.75 kVA",
+        "6.90 kVA", "10.35 kVA", "13.80 kVA", "17.25 kVA",
+        "20.70 kVA", "27.60 kVA", "34.50 kVA", "41.40 kVA",
+    ]
+
+    ENERGY_SUPPLIERS = [
+        "Alfa Energia", "Coopérnico", "EDP Comercial", "Endesa", "Galp",
+        "Goldenergy", "Iberdrola", "MEO Energia", "Repsol", "SU Eletricidade",
+    ]
+
+    TARIFF_TYPE_OPTIONS = ["Fixed", "Indexed"]
+
+    TARIFF_PERIOD_OPTIONS = [
+        "Simple",
+        "Bi-hourly (daily cycle)",
+        "Bi-hourly (weekly cycle)",
+        "Tri-hourly",
+    ]
+
+    PV_CAPACITY_OPTIONS = [
+        "500 W", "1000 W", "1500 W", "2000 W", "3000 W",
+        "4000 W", "5000 W", "6000 W", "Custom",
+    ]
+
+    PV_EFFICIENCY_OPTIONS = [
+        "70%", "75%", "80%", "85%", "90%", "95%", "Custom",
+    ]
+
+    def __init__(self, system_actions: SystemActions) -> None:
+        super().__init__()
+
+        self.system_actions = system_actions
+        self.setMinimumSize(320, 240)
+        self.setObjectName("energyProfileWindow")
+
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        self.setStyleSheet("background-color: black;")
+
+        main_layout = QVBoxLayout()
+        main_layout.setContentsMargins(16, 14, 16, 16)
+        main_layout.setSpacing(10)
+        self.setLayout(main_layout)
+
+        main_layout.addLayout(self._build_top_bar())
+
+        title = QLabel("⚡ ENERGY PROFILE")
+        title.setAlignment(Qt.AlignCenter)
+        title.setStyleSheet("color: white; background: transparent;")
+        title.setFont(QFont("Arial", 24, QFont.Bold))
+        main_layout.addWidget(title)
+
+        main_layout.addSpacing(8)
+
+        content_layout = QHBoxLayout()
+        content_layout.setSpacing(18)
+
+        content_layout.addWidget(self._create_tariff_section(), 1)
+        content_layout.addWidget(self._create_pv_section(), 1)
+
+        main_layout.addLayout(content_layout)
+        main_layout.addStretch()
+
+        buttons_layout = QHBoxLayout()
+        buttons_layout.setSpacing(18)
+
+        self.submit_button = self._create_menu_button("Save")
+        self.back_button = self._create_menu_button("Exit / Back")
+
+        buttons_layout.addStretch()
+        buttons_layout.addWidget(self.submit_button)
+        buttons_layout.addWidget(self.back_button)
+        buttons_layout.addStretch()
+
+        main_layout.addLayout(buttons_layout)
+
+    def _build_top_bar(self) -> QHBoxLayout:
+        layout = QHBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(8)
+
+        self.wifi_icon = WifiIcon()
+        self.battery_icon = BatteryIcon()
+
+        layout.addWidget(self.wifi_icon, alignment=Qt.AlignLeft | Qt.AlignTop)
+        layout.addWidget(self.battery_icon, alignment=Qt.AlignLeft | Qt.AlignTop)
+        layout.addStretch()
+
+        return layout
+
+    def _create_tariff_section(self) -> QFrame:
+        frame = self._create_base_section_frame()
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(18, 12, 18, 12)
+        layout.setSpacing(6)
+        frame.setLayout(layout)
+
+        layout.addWidget(self._create_section_title("Energy Tariff"))
+
+        self.tariff_type_dropdown = self._create_dropdown(self.TARIFF_TYPE_OPTIONS, max_visible=2)
+        self.tariff_period_dropdown = self._create_dropdown(self.TARIFF_PERIOD_OPTIONS, max_visible=4)
+        self.contracted_power_dropdown = self._create_dropdown(self.CONTRACTED_POWER_OPTIONS, max_visible=4)
+        self.energy_supplier_dropdown = self._create_dropdown(sorted(self.ENERGY_SUPPLIERS), max_visible=4)
+
+        self._add_form_row(layout, "Tariff type", self.tariff_type_dropdown)
+        self._add_form_row(layout, "Tariff period", self.tariff_period_dropdown)
+        self._add_form_row(layout, "Contracted power", self.contracted_power_dropdown)
+        self._add_form_row(layout, "Supplier", self.energy_supplier_dropdown)
+
+        layout.addStretch()
+        return frame
+
+    def _create_pv_section(self) -> QFrame:
+        frame = self._create_base_section_frame()
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(18, 12, 18, 12)
+        layout.setSpacing(6)
+        frame.setLayout(layout)
+
+        layout.addWidget(self._create_section_title("PV Production"))
+
+        self.pv_capacity_dropdown = self._create_dropdown(self.PV_CAPACITY_OPTIONS, max_visible=4)
+        self.pv_capacity_custom_input = self._create_text_input("Custom capacity (W)")
+        self.pv_capacity_custom_input.hide()
+
+        self.pv_efficiency_dropdown = self._create_dropdown(self.PV_EFFICIENCY_OPTIONS, max_visible=4)
+        self.pv_efficiency_custom_input = self._create_text_input("Custom efficiency (%)")
+        self.pv_efficiency_custom_input.hide()
+
+        self.postal_code_input = self._create_text_input("Postal code")
+
+        self.pv_capacity_dropdown.currentTextChanged.connect(
+            lambda text: self.pv_capacity_custom_input.setVisible(text == "Custom")
+        )
+        self.pv_efficiency_dropdown.currentTextChanged.connect(
+            lambda text: self.pv_efficiency_custom_input.setVisible(text == "Custom")
+        )
+
+        self._add_form_row(layout, "Installed capacity", self.pv_capacity_dropdown)
+        layout.addWidget(self.pv_capacity_custom_input)
+
+        self._add_form_row(layout, "System efficiency", self.pv_efficiency_dropdown)
+        layout.addWidget(self.pv_efficiency_custom_input)
+
+        self._add_form_row(layout, "Postal code", self.postal_code_input)
+
+        layout.addStretch()
+        return frame
+
+    def _create_base_section_frame(self) -> QFrame:
+        frame = QFrame()
+        frame.setStyleSheet(
+            """
+            QFrame {
+                background-color: #111111;
+                border: 2px solid #cfcfcf;
+            }
+            """
+        )
+        return frame
+
+    def _create_section_title(self, text: str) -> QLabel:
+        title_label = QLabel(text)
+        title_label.setAlignment(Qt.AlignCenter)
+        title_label.setStyleSheet("color: white; background: transparent; border: none;")
+        title_label.setFont(QFont("Arial", self.SECTION_TITLE_FONT_SIZE, QFont.Bold))
+        return title_label
+
+    def _add_form_row(self, layout: QVBoxLayout, label_text: str, widget: QWidget) -> None:
+        label = QLabel(label_text)
+        label.setStyleSheet("color: #cfcfcf; background: transparent; border: none;")
+        label.setFont(QFont("Arial", 12, QFont.Bold))
+
+        layout.addWidget(label)
+        layout.addWidget(widget)
+
+    def _create_dropdown(self, items: list[str], max_visible: int = 4) -> TouchDropdown:
+        return TouchDropdown(items, max_visible_items=max_visible)
+
+    def _create_text_input(self, placeholder: str) -> QLineEdit:
+        input_box = QLineEdit()
+        input_box.setFixedHeight(30)
+        input_box.setPlaceholderText(placeholder)
+        input_box.setStyleSheet(
+            """
+            QLineEdit {
+                background-color: #cfcfcf;
+                color: #2b2b2b;
+                border: none;
+                padding-left: 8px;
+                font-size: 12px;
+                font-weight: 500;
+            }
+            QLineEdit:focus {
+                background-color: #d8d8d8;
+            }
+            """
+        )
+        return input_box
+
+    def _create_menu_button(self, text: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setFixedSize(190, 48)
+        button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #cfcfcf;
+                color: #2b2b2b;
+                border: none;
+                border-radius: 0px;
+                font-size: 16px;
+                font-weight: 500;
+                text-align: center;
+            }
+            QPushButton:hover {
+                background-color: #cfcfcf;
+            }
+            QPushButton:pressed {
+                background-color: #bdbdbd;
+            }
+            """
+        )
+        return button

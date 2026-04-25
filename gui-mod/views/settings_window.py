@@ -42,6 +42,7 @@ class SettingsWindow(QWidget):
 
         main_layout.addSpacing(10)
 
+        self.energy_profile_button = self._create_menu_button("Energy Profile")
         self.wifi_button = self._create_menu_button("Wi-Fi Setup")
         self.display_button = self._create_menu_button("Display && Brightness")
         self.audio_button = self._create_menu_button("")
@@ -52,6 +53,7 @@ class SettingsWindow(QWidget):
 
         main_layout.addStretch()
 
+        main_layout.addWidget(self.energy_profile_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.wifi_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.display_button, alignment=Qt.AlignHCenter)
         main_layout.addWidget(self.audio_button, alignment=Qt.AlignHCenter)

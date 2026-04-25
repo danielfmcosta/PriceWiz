@@ -24,6 +24,7 @@ class GUIController(QObject):
         self.settings_window = main_window.settings_window
         self.brightness_window = main_window.brightness_window
         self.wifi_window = main_window.wifi_window
+        self.energy_profile_window = main_window.energy_profile_window
 
         self.current_payload: PriceWindowPayload | None = None
         self.current_forecast_range = "24h"
@@ -56,6 +57,10 @@ class GUIController(QObject):
 
         self.wifi_window.back_button.clicked.connect(self._handle_back_to_settings)
         self.wifi_window.refresh_button.clicked.connect(self._handle_wifi_refresh)
+
+        self.settings_window.energy_profile_button.clicked.connect(self._handle_energy_profile)
+        self.energy_profile_window.back_button.clicked.connect(self._handle_back_to_settings)
+        self.energy_profile_window.submit_button.clicked.connect(self._handle_energy_profile_submit)
 
     def _connect_socket_signals(self) -> None:
         self.socket_client.error_occurred.connect(self._handle_socket_error)
@@ -187,6 +192,14 @@ class GUIController(QObject):
 
     def _handle_back_to_settings(self) -> None:
         print("BACK TO SETTINGS clicked")
+        self.main_window.stack.setCurrentWidget(self.settings_window)
+    
+    def _handle_energy_profile(self) -> None:
+        print("ENERGY PROFILE button clicked")
+        self.main_window.stack.setCurrentWidget(self.energy_profile_window)
+
+    def _handle_energy_profile_submit(self) -> None:
+        print("ENERGY PROFILE SUBMIT clicked")
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
     def shutdown(self) -> None:
