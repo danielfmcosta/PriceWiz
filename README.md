@@ -133,3 +133,20 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart12": "...",
   "barchart6": "...",
 }
+
+All requests sent from the GUI to the `Calculation` block must include a JSON payload containing the user's energy profile. This ensures calculations are tailored to the specific provider, tariff structure, and geographical location.
+
+Each request must include the following fields:
+* `company`: The name of the energy provider (e.g., "Galp").
+* `tariff`: The type of billing structure (e.g., "dynamic", "bi-hourly").
+* `local`: The postal code for location-based data (format: `0000-000`).
+* `pv`: The photovoltaic peak power capacity in Watts (numerical string).
+
+```json
+{
+  "company": "Galp",
+  "tariff": "dynamic",
+  "local": "4250-320",
+  "pv": "400"
+}
+```
