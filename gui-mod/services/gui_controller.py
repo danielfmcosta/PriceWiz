@@ -200,6 +200,16 @@ class GUIController(QObject):
 
     def _handle_energy_profile_submit(self) -> None:
         print("ENERGY PROFILE SUBMIT clicked")
+
+        payload = self.energy_profile_window.get_energy_profile_payload()
+
+        print("Sending payload:", payload)
+
+        success = self._request_backend_payload(payload)
+
+        if not success:
+            print("Failed to send payload to calc-mod")
+
         self.main_window.stack.setCurrentWidget(self.settings_window)
 
     def shutdown(self) -> None:

@@ -351,6 +351,25 @@ class EnergyProfileWindow(QWidget):
         )
         return input_box
 
+    def get_energy_profile_payload(self) -> dict:
+        def get_value(dropdown, custom_input, suffix_to_remove=""):
+            value = dropdown.currentText()
+
+            if value == "Custom":
+                return custom_input.text().strip()
+
+            return value.replace(suffix_to_remove, "").strip()
+
+        return {
+            "company": self.energy_supplier_dropdown.currentText(),
+            "tariff_type": self.tariff_type_dropdown.currentText(),
+            "tariff_period": self.tariff_period_dropdown.currentText(),
+            "contracted_power": self.contracted_power_dropdown.currentText(),
+            "local": self.postal_code_input.text().strip(),
+            "pv_capacity": get_value(self.pv_capacity_dropdown, self.pv_capacity_custom_input, " W"),
+            "pv_efficiency": get_value(self.pv_efficiency_dropdown, self.pv_efficiency_custom_input, "%"),
+        }
+
     def _create_menu_button(self, text: str) -> QPushButton:
         button = QPushButton(text)
         button.setCursor(Qt.PointingHandCursor)
