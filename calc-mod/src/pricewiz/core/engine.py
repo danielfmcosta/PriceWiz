@@ -1,25 +1,27 @@
 from ..storage.file_store import load_data
-from .time_utils import time_index, day_type, season, tariff_type
+from .time_utils import time_index, day_type, season
 from .colors import color_map_static, color_map_dinamic
 from .charts import build_chart
+from .tariff_calc import tariff_calc
 from .price_analysis import find_next_price_move
 import datetime
 
 
-def compute():
+def compute(pv_capacity=None, pv_efficiency=None,tariff_type=None, tariff_period=None, company=None):
     erse, omie, price_min, price_max = load_data()
     
     price_min /= 1000
     price_max /= 1000
-           
+
     # ---------------------------
     # DOUBLE DAY CONTEXT
     # ---------------------------
     idx = max(0, min(191, time_index()))
-    
     today = datetime.datetime.now()
     tomorrow = today + datetime.timedelta(days=1)
-    t = tariff_type() # its gonna be redefined to leave time_utils
+    
+    t = tariff_calc(tariff_type,tariff_period)
+    
     s_today = season(today)
     s_tomorrow = season(today)
     d_today = day_type(tomorrow)
@@ -45,7 +47,7 @@ def compute():
         #... Do something like price_values["V"],price_values["NV"] = comp_prices("BI") if t.endswith("BI") and price_values["V"],price_values["C"],price_values[P] = comp_price("TRI") if t.endswith("TRI")
         #... Also do something like for i in range(192), price[i]=price_values[erse_vec[i]
         if t == "SIMPLE": 
-            price_values["S"] = 70 # replace with a function com_prices
+            price_values["S"] = 70 # replace with a function comp_prices
             erse_vec = ["S"] * 192
         if t.endswith("BI"):  price_values["V"],price_values["NV"] = {50,85} # replace with a function comp_prices("BI")
         if t.endswith("TRI"):  price_values["V"],price_values["C"],price_values["P"] = {50,75,110} # replace with a function comp_prices("TRI")
@@ -53,6 +55,7 @@ def compute():
         print("ACTUAL NON DINAMIC PRICE DLC SOON")
     else:
         price = [p / 1000 for p in omie]
+    print("Teste 3")
     # ----------------------------
     # COLOR DEFINITION
     # ----------------------------
@@ -69,6 +72,8 @@ def compute():
     # ---------------------------
     # OUTPUT
     # ---------------------------
+    print("Price type is ",t)
+    print("Current_price is",price[idx])
     return {
         "timestamp": today.strftime("%Y/%m/%d|%H:%M"),
 

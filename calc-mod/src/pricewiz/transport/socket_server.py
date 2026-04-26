@@ -3,9 +3,13 @@ import socket
 import json
 
 from pricewiz.services.updater import should_update, update, get
+from pricewiz.handlers.handle_energy_profile import handle_energy_profile
 
 BASE_PATH = os.path.expanduser("~/.pricewiz/")
 SOCKET_PATH = os.path.join(BASE_PATH, "socket.sock")
+
+def is_energy_profile(request: dict) -> bool:
+    return "pv_capacity" in request and "tariff_type" in request
 
 
 def start_socket():
@@ -24,15 +28,22 @@ def start_socket():
         conn, _ = server.accept()
 
         try:
-            conn.recv(1024)
+            raw = conn.recv(4096).decode()
+            request = json.loads(raw)
 
-            # 👇 updater integration
-            if should_update():
-                update()
 
-            payload = get()
+            if "window" in request and request.get("window") == "price_window":
+                if should_update():
+                    update()
+                payload = get()
 
-            
+            # energy profile (NEW auto-detection)
+            elif is_energy_profile(request):
+                payload = handle_energy_profile(request)
+
+            else:
+                payload = {"error": "Unknown request format"}
+
             conn.sendall((json.dumps(payload) + "\n").encode())
 
         except Exception as e:
