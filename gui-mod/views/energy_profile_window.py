@@ -142,6 +142,9 @@ class TouchDropdown(QWidget):
 
     def currentText(self) -> str:
         return self.button.text()
+    
+    def close_popup(self) -> None:
+        self.popup.hide()
 
 
 class EnergyProfileWindow(QWidget):
@@ -164,7 +167,8 @@ class EnergyProfileWindow(QWidget):
         "Simple",
         "Bi-hourly (daily cycle)",
         "Bi-hourly (weekly cycle)",
-        "Tri-hourly",
+        "Tri-hourly (daily cycle)",
+        "Tri-hourly (weekly cycle)",
     ]
 
     PV_CAPACITY_OPTIONS = [
@@ -217,6 +221,9 @@ class EnergyProfileWindow(QWidget):
 
         self.submit_button = self._create_menu_button("Save")
         self.back_button = self._create_menu_button("Exit / Back")
+
+        self.submit_button.clicked.connect(self.close_all_dropdowns)
+        self.back_button.clicked.connect(self.close_all_dropdowns)
 
         buttons_layout.addStretch()
         buttons_layout.addWidget(self.submit_button)
@@ -369,6 +376,23 @@ class EnergyProfileWindow(QWidget):
             "pv_capacity": get_value(self.pv_capacity_dropdown, self.pv_capacity_custom_input, " W"),
             "pv_efficiency": get_value(self.pv_efficiency_dropdown, self.pv_efficiency_custom_input, "%"),
         }
+    
+    def close_all_dropdowns(self) -> None:
+        dropdowns = [
+            self.tariff_type_dropdown,
+            self.tariff_period_dropdown,
+            self.contracted_power_dropdown,
+            self.energy_supplier_dropdown,
+            self.pv_capacity_dropdown,
+            self.pv_efficiency_dropdown,
+        ]
+
+        for dropdown in dropdowns:
+            dropdown.close_popup()
+
+    def hideEvent(self, event) -> None:
+        self.close_all_dropdowns()
+        super().hideEvent(event)
 
     def _create_menu_button(self, text: str) -> QPushButton:
         button = QPushButton(text)
