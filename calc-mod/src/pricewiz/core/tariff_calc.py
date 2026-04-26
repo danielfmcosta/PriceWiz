@@ -1,6 +1,6 @@
 def tariff_calc(tariff_type,tariff_period):
-    if tariff_type == "Market":
-        return "DINAMIC"
+    if tariff_type == "Indexed":
+        return "DINAMICO"
     if tariff_period == "Bi-hourly (daily cycle)":
         return "CICLO-DIARIO BI"
     if tariff_period == "Bi-hourly (weekly cycle)":

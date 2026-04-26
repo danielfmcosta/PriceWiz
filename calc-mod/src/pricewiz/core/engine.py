@@ -55,7 +55,6 @@ def compute(pv_capacity=None, pv_efficiency=None,tariff_type=None, tariff_period
         print("ACTUAL NON DINAMIC PRICE DLC SOON")
     else:
         price = [p / 1000 for p in omie]
-    print("Teste 3")
     # ----------------------------
     # COLOR DEFINITION
     # ----------------------------
@@ -72,8 +71,6 @@ def compute(pv_capacity=None, pv_efficiency=None,tariff_type=None, tariff_period
     # ---------------------------
     # OUTPUT
     # ---------------------------
-    print("Price type is ",t)
-    print("Current_price is",price[idx])
     return {
         "timestamp": today.strftime("%Y/%m/%d|%H:%M"),
 

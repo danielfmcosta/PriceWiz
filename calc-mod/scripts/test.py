@@ -39,16 +39,29 @@ def main():
     sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     sock.connect(SOCKET_PATH)
 
-    sock.sendall(b"GET")
+    # TEST REQUEST (you can switch this easily)
+    #request = {
+    #    "window": "price_window",
+    #    "action": "get_state"
+    #}
+
+    # OR test energy profile like this:
+    request = {
+         "window": "energy_profile",
+         "data": {
+             "company": "EDP Comercial",
+             "tariff_type": "Fixed",
+             "tariff_period": "Bi-hourly",
+             "pv_capacity": "500",
+             "pv_efficiency": "70"
+         }
+     }
+
+    sock.sendall(json.dumps(request).encode())
 
     raw = sock.recv(65536).decode(errors="replace")
+    sock.close()
 
     data = json.loads(raw.split("\n")[0])
 
-    sock.close()
-
     pretty_print(data)
-
-
-if __name__ == "__main__":
-    main()
