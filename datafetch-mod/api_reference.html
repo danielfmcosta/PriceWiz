@@ -153,6 +153,30 @@ module's public surface.</p>
 <td>Tariff labels (Vazio, Fora-de-Vazio, Cheias, Ponta).</td>
 </tr>
 <tr>
+<td><code>OMIE_HISTORY_DAYS</code></td>
+<td><code>int</code></td>
+<td><code>5</code></td>
+<td>Number of past days included in <code>omie.data</code> (yields keys <code>"-5".."-1"</code>).</td>
+</tr>
+<tr>
+<td><code>COMPANY_BASE_RATES</code></td>
+<td><code>dict[str, float]</code></td>
+<td><em>(see Company tariffs section)</em></td>
+<td>Per-supplier SIMPLE-rate seed values. Update here when better retail data is available.</td>
+</tr>
+<tr>
+<td><code>CYCLE_RATIOS</code></td>
+<td><code>dict[str, float]</code></td>
+<td><em>(see Company tariffs section)</em></td>
+<td>Multipliers applied to each supplier's SIMPLE rate to derive the BI/TRI cycle rates.</td>
+</tr>
+<tr>
+<td><code>CYCLE_KEYS</code></td>
+<td><code>list[str]</code></td>
+<td><code>["SIMPLE", "BI-PEAK", "BI-VALLEY", "TRI-PEAK", "TRI-SHOULDER", "TRI-VALLEY"]</code></td>
+<td>Canonical key order for <code>comp.data</code> rows.</td>
+</tr>
+<tr>
 <td><code>DEFAULT_CONFIG</code></td>
 <td><code>dict</code></td>
 <td><em>(see below)</em></td>
@@ -169,6 +193,9 @@ module's public surface.</p>
     &quot;output_file&quot;:         &quot;omie.data&quot;,
     &quot;minmax_file&quot;:         &quot;minmax_omie.data&quot;,
     &quot;minmax_window_days&quot;:  7
+  },
+  &quot;company&quot;: {
+    &quot;output_file&quot;: &quot;comp.data&quot;
   }
 }
 </code></pre>
@@ -358,6 +385,85 @@ identifies the offending cycle/season/day. Intended as a pre-write guard.</p>
 <p><strong>Returns:</strong> <code>True</code> on success, <code>False</code> on any exception (logged via<br>
 <code>logging.exception</code>, never raised to the caller).</p>
 <hr>
+<h2>Company tariffs</h2>
+<h3><code>COMPANY_BASE_RATES</code> <em>(module-level constant)</em></h3>
+<p>Mapping of supplier name → SIMPLE rate (EUR/kWh, float). Used as the seed<br>
+value from which all cycle-specific rates are derived. Suppliers are<br>
+currently ordered cheapest first: Luzboa, Coopérnico, Goldenergy,<br>
+Iberdrola, EDP Comercial.</p>
+<p>These values are stand-ins, not scraped from rate cards (Portuguese retail<br>
+electricity tariffs aren't published in machine-readable form). Update<br>
+here when better data becomes available.</p>
+<h3><code>CYCLE_RATIOS</code> <em>(module-level constant)</em></h3>
+<p>Mapping of cycle key → multiplier applied to a supplier's SIMPLE rate.<br>
+Default values approximate the typical Portuguese retail spread:</p>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Ratio</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>BI-VALLEY</code></td>
+<td>0.55</td>
+</tr>
+<tr>
+<td><code>BI-PEAK</code></td>
+<td>1.15</td>
+</tr>
+<tr>
+<td><code>TRI-VALLEY</code></td>
+<td>0.50</td>
+</tr>
+<tr>
+<td><code>TRI-SHOULDER</code></td>
+<td>1.05</td>
+</tr>
+<tr>
+<td><code>TRI-PEAK</code></td>
+<td>1.30</td>
+</tr>
+</tbody>
+</table>
+<h3><code>CYCLE_KEYS</code> <em>(module-level constant)</em></h3>
+<p>Canonical key order for <code>comp.data</code> rows: <code>SIMPLE</code>, <code>BI-PEAK</code>, <code>BI-VALLEY</code>,<br>
+<code>TRI-PEAK</code>, <code>TRI-SHOULDER</code>, <code>TRI-VALLEY</code>. The <code>build_company_dataset()</code><br>
+output respects this order.</p>
+<h3><code>build_company_dataset() -&gt; dict</code></h3>
+<p>Compute the full per-supplier × per-cycle tariff table from the two<br>
+constants. Returns a dict of dicts; values are 4-decimal-place strings<br>
+(<code>"0.1550"</code>, not floats — preserves trailing-zero precision through JSON<br>
+round-trips). Pure, no I/O.</p>
+<h3><code>validate_company_dataset(data: dict) -&gt; None</code></h3>
+<p>Shape-check a company tariff table. Asserts:<br>
+- Non-empty.<br>
+- Every row has exactly the keys in <code>CYCLE_KEYS</code>.<br>
+- Every value is a string that parses as a positive float in the open<br>
+  interval <code>(0, 1)</code> EUR/kWh.</p>
+<p><strong>Raises:</strong> <code>AssertionError</code> on the first violation, with a message<br>
+identifying the offending supplier/cycle.</p>
+<h3><code>write_company(config: dict) -&gt; bool</code></h3>
+<p>End-to-end company pipeline: build, validate, atomically write to<br>
+<code>output_folder/company.output_file</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Param</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>config</code></td>
+<td>Fully-populated config dict (use <code>load_config()</code>).</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Returns:</strong> <code>True</code> on success, <code>False</code> on any exception (logged via<br>
+<code>logging.exception</code>, never raised to the caller).</p>
+<hr>
 <h2>OMIE</h2>
 <h3><code>_hourly_to_96_slots(hourly_prices) -&gt; list[float] | None</code></h3>
 <p>Expand hourly OMIE prices into exactly 96 quarter-hour slots.</p>
@@ -436,8 +542,9 @@ before <code>H2</code>) and delegates to <code>_hourly_to_96_slots</code>.</p>
 - <code>target_date</code> has no row in the DataFrame (D+1 before publication), or<br>
 - <code>_hourly_to_96_slots</code> returned <code>None</code> (all-invalid row).</p>
 <h3><code>write_omie(config: dict) -&gt; bool</code></h3>
-<p>Fetch <code>[today − minmax_window_days, tomorrow]</code> in a single request, filter<br>
-Portugal with <code>CONCEPT == 'PRICE_PT'</code>, and write two files atomically.</p>
+<p>Fetch <code>[today − max(OMIE_HISTORY_DAYS, minmax_window_days), tomorrow]</code> in a<br>
+single request, filter Portugal with <code>CONCEPT == 'PRICE_PT'</code>, and write two<br>
+files atomically.</p>
 <p><strong>Files written:</strong></p>
 <table>
 <thead>
@@ -450,8 +557,8 @@ Portugal with <code>CONCEPT == 'PRICE_PT'</code>, and write two files atomically
 <tbody>
 <tr>
 <td><code>omie.data</code></td>
-<td>Flat <code>[float, × 192]</code></td>
-<td>Slots 0–95 are today, 96–191 are tomorrow. Tomorrow's half is zero-filled when D+1 is not yet published.</td>
+<td><code>{"-5":[…], "-4":[…], …, "-1":[…], "0":[…], "+1":[…]}</code></td>
+<td>7 keys total: <code>OMIE_HISTORY_DAYS</code> history days + today + tomorrow. Each value is a 96-float quarter-hour vector.</td>
 </tr>
 <tr>
 <td><code>minmax_omie.data</code></td>
@@ -460,13 +567,20 @@ Portugal with <code>CONCEPT == 'PRICE_PT'</code>, and write two files atomically
 </tr>
 </tbody>
 </table>
+<p><strong>Zero-fill semantics:</strong></p>
+<ul>
+<li>A history day missing from the OMIE response is written as 96 zeros and<br>
+  a warning is logged (lists the missing dates).</li>
+<li>Tomorrow ("+1") is written as 96 zeros if not yet published; logged at<br>
+  INFO level rather than warning since this is normal before ~13:00 CET.</li>
+<li>"0" (today) is mandatory — its absence aborts the run with no files<br>
+  touched.</li>
+</ul>
 <p><strong>Returns <code>False</code> if:</strong><br>
 - The window fetch returned no data, or<br>
 - <code>CONCEPT == 'PRICE_PT'</code> filtered everything out, or<br>
 - Today's row isn't in the response.</p>
-<p>In those cases no file is overwritten; the previous snapshot stays in place.<br>
-Tomorrow not being published is never fatal — the tomorrow half of<br>
-<code>omie.data</code> is zero-filled and the run still returns <code>True</code>.</p>
+<p>In those cases no file is overwritten; the previous snapshot stays in place.</p>
 <p>If the past <code>minmax_window_days</code> window yields zero data (rare), <code>minmax_omie.data</code><br>
 is written as <code>{"min": 0.0, "max": 0.0}</code> and a warning is logged.</p>
 <hr>
@@ -516,7 +630,7 @@ the requested operations, and exits with <code>0</code> (success) or <code>1</co
 <tbody>
 <tr>
 <td><em>(no flag)</em></td>
-<td>Run both <code>write_erse</code> and <code>write_omie</code>, then exit.</td>
+<td>Run <code>write_erse</code>, <code>write_company</code>, and <code>write_omie</code>, then exit.</td>
 </tr>
 <tr>
 <td><code>--erse-only</code></td>
@@ -525,6 +639,10 @@ the requested operations, and exits with <code>0</code> (success) or <code>1</co
 <tr>
 <td><code>--omie-only</code></td>
 <td>Run only <code>write_omie</code>.</td>
+</tr>
+<tr>
+<td><code>--company-only</code></td>
+<td>Run only <code>write_company</code>.</td>
 </tr>
 <tr>
 <td><code>--config PATH</code></td>
@@ -536,6 +654,8 @@ the requested operations, and exits with <code>0</code> (success) or <code>1</co
 </tr>
 </tbody>
 </table>
+<p>The three <code>--*-only</code> flags are mutually exclusive — pick one, or omit<br>
+them all to run everything.</p>
 <p>There is no daemon mode. Recurring execution is the job of the systemd<br>
 timers (<code>pricewiz-omie.timer</code>, <code>pricewiz-erse.timer</code>) shipped alongside the<br>
 script.</p>
@@ -551,37 +671,55 @@ script.</p>
 <p><strong>OMIE-only run</strong> (<code>--omie-only</code>):</p>
 <pre><code>main() → load_config() → _setup_logging()
       → write_omie(cfg) → resolve_output_dir()
-                       → _fetch_omie_window(today - N, tomorrow)
+                       → _fetch_omie_window(today - max(N, M), tomorrow)
                        → filter  CONCEPT == 'PRICE_PT'
-                       → _extract_day(today)    → _hourly_to_96_slots()
-                       → _extract_day(tomorrow) → _hourly_to_96_slots()  (or zero-fill)
-                       → _atomic_write_json(omie.data)              # 192 floats
-                       → min/max over past N days (excluding today/tomorrow)
+                       → for offset in -5..-1: _extract_day() → vec or zero-fill
+                       → _extract_day(today)    → today_vec  (mandatory)
+                       → _extract_day(tomorrow) → tomorrow_vec or zero-fill
+                       → _atomic_write_json(omie.data)             # 7-key dict
+                       → min/max over past M days (excluding today/tomorrow)
                        → _atomic_write_json(minmax_omie.data)
 </code></pre>
-<p><strong>Full run</strong> (no flags): both branches in sequence; exit code is the AND<br>
-of the two success flags.</p>
+<p><strong>Company-only run</strong> (<code>--company-only</code>):</p>
+<pre><code>main() → load_config() → _setup_logging()
+      → write_company(cfg) → resolve_output_dir()
+                          → build_company_dataset()
+                          → validate_company_dataset()
+                          → _atomic_write_json(pretty=True)
+</code></pre>
+<p><strong>Full run</strong> (no flags): all three writers in sequence (ERSE, company,<br>
+OMIE); exit code is the AND of the three success flags.</p>
 <hr>
 <h2>Contract summary for downstream blocks</h2>
 <p>After a successful run, the Calculation block reads:</p>
 <pre><code class="language-python">import json, pathlib
 erse = json.loads((pathlib.Path.home() / &quot;.pricewiz/erse.data&quot;).read_text())
 omie = json.loads((pathlib.Path.home() / &quot;.pricewiz/omie.data&quot;).read_text())
-#                                                 length 192: today + tomorrow
+#                  dict with keys &quot;-5&quot;..&quot;+1&quot;; each value is 96 floats
 
 # Today
 tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV / C / P
-spot_price     = omie[temporal_index]                                  # EUR/MWh
+spot_price     = omie[&quot;0&quot;][temporal_index]                             # EUR/MWh
 
 # Tomorrow at the same quarter-hour
-spot_price_tomorrow = omie[96 + temporal_index]
-# Check if tomorrow is published:
-tomorrow_published = any(v != 0.0 for v in omie[96:])
+spot_price_tomorrow = omie[&quot;+1&quot;][temporal_index]
+# omie[&quot;+1&quot;] all zeros means D+1 isn't published yet.
+
+# Yesterday's price for comparison / charts
+spot_price_yesterday = omie[&quot;-1&quot;][temporal_index]
 </code></pre>
 <p>For chart axis scaling or threshold colouring, read the past-week bounds:</p>
 <pre><code class="language-python">mm = json.loads((pathlib.Path.home() / &quot;.pricewiz/minmax_omie.data&quot;).read_text())
 y_min, y_max = mm[&quot;min&quot;], mm[&quot;max&quot;]   # guard against y_max - y_min == 0.0
 </code></pre>
+<p>For per-supplier reference tariffs (UI selection, price computation):</p>
+<pre><code class="language-python">comp = json.loads((pathlib.Path.home() / &quot;.pricewiz/comp.data&quot;).read_text())
+# {&quot;Luzboa&quot;: {&quot;SIMPLE&quot;: &quot;0.1550&quot;, &quot;BI-PEAK&quot;: &quot;0.1782&quot;, ...}, ...}
+edp_simple = float(comp[&quot;EDP Comercial&quot;][&quot;SIMPLE&quot;])         # 0.172
+edp_peak   = float(comp[&quot;EDP Comercial&quot;][&quot;TRI-PEAK&quot;])       # 0.2236
+</code></pre>
+<p>Note that <code>comp.data</code> values are <strong>strings</strong> for trailing-zero precision —<br>
+convert with <code>float()</code> on read.</p>
 <div class="doc-footer">
   PriceWiz · datafetch-mod · <a href="https://github.com/FDanielPacheco/PriceWiz">repository</a>
 </div>

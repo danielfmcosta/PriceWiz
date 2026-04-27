@@ -209,7 +209,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg["omie"]["output_file"], "omie.data")
         self.assertEqual(cfg["omie"]["minmax_file"], "minmax_omie.data")
         self.assertEqual(cfg["omie"]["minmax_window_days"], 7)
-        self.assertEqual(cfg["suppliers"]["output_file"], "suppliers.data")
+        self.assertEqual(cfg["company"]["output_file"], "comp.data")
 
     def test_user_config_overrides(self):
         with tempfile.TemporaryDirectory() as d:
@@ -287,12 +287,53 @@ def _fake_df(dates_and_prices):
 class TestWriteOmie(unittest.TestCase):
     """write_omie() tested with a mocked _fetch_omie_window."""
 
-    def test_all_files_written_with_full_data(self):
+    def _full_window(self):
+        """Build a fake DF covering 7 days history + today + tomorrow."""
         today    = dt.date.today()
         tomorrow = today + dt.timedelta(days=1)
-        # 7 days of history + today + tomorrow, all available
         days = [(today - dt.timedelta(days=i), [10.0 + i] * 24) for i in range(1, 8)]
         days += [(today, [50.0] * 24), (tomorrow, [60.0] * 24)]
+        return _fake_df(days), today, tomorrow
+
+    def test_omie_data_is_a_7_key_window(self):
+        df, _, _ = self._full_window()
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
+            with patch.object(pw, "_fetch_omie_window", return_value=df):
+                self.assertTrue(pw.write_omie(cfg))
+
+            window = json.loads((Path(d) / "omie.data").read_text())
+            self.assertEqual(
+                set(window.keys()),
+                {"-5", "-4", "-3", "-2", "-1", "0", "+1"},
+            )
+            for k, v in window.items():
+                self.assertEqual(len(v), 96, f"day {k} has {len(v)} slots")
+
+    def test_offsets_map_to_correct_dates(self):
+        df, _, _ = self._full_window()
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
+            with patch.object(pw, "_fetch_omie_window", return_value=df):
+                self.assertTrue(pw.write_omie(cfg))
+
+            window = json.loads((Path(d) / "omie.data").read_text())
+            # Today's prices were [50.0]*24 → all slots in "0" should be 50.0
+            self.assertTrue(all(v == 50.0 for v in window["0"]))
+            # Tomorrow [60.0]*24 → "+1"
+            self.assertTrue(all(v == 60.0 for v in window["+1"]))
+            # -1 was day-1 of history, [10+1]*24 = [11.0]
+            self.assertTrue(all(v == 11.0 for v in window["-1"]))
+            # -5 was day-5 of history, [10+5]*24 = [15.0]
+            self.assertTrue(all(v == 15.0 for v in window["-5"]))
+
+    def test_missing_history_day_is_zero_filled(self):
+        today = dt.date.today()
+        # Drop day-3 from history
+        days = [(today - dt.timedelta(days=i), [10.0 + i] * 24)
+                for i in (1, 2, 4, 5, 6, 7)]
+        days += [(today, [50.0] * 24),
+                 (today + dt.timedelta(days=1), [60.0] * 24)]
         df = _fake_df(days)
 
         with tempfile.TemporaryDirectory() as d:
@@ -300,22 +341,14 @@ class TestWriteOmie(unittest.TestCase):
             with patch.object(pw, "_fetch_omie_window", return_value=df):
                 self.assertTrue(pw.write_omie(cfg))
 
-            combined = json.loads((Path(d) / "omie.data").read_text())
-            self.assertEqual(len(combined), 192)
-            # First half is today
-            self.assertTrue(all(v == 50.0 for v in combined[:96]))
-            # Second half is tomorrow
-            self.assertTrue(all(v == 60.0 for v in combined[96:]))
+            window = json.loads((Path(d) / "omie.data").read_text())
+            self.assertEqual(window["-3"], [0.0] * 96)
+            # Surrounding days remain real
+            self.assertTrue(all(v == 12.0 for v in window["-2"]))
+            self.assertTrue(all(v == 14.0 for v in window["-4"]))
 
-            minmax = json.loads((Path(d) / "minmax_omie.data").read_text())
-            self.assertEqual(set(minmax.keys()), {"min", "max"})
-            # Past 7 days had prices 11..17, so min=11, max=17
-            self.assertEqual(minmax["min"], 11.0)
-            self.assertEqual(minmax["max"], 17.0)
-
-    def test_tomorrow_half_zero_fills_when_missing(self):
+    def test_tomorrow_zero_fills_when_missing(self):
         today = dt.date.today()
-        # Today present, tomorrow absent
         days = [(today - dt.timedelta(days=i), [20.0] * 24) for i in range(1, 8)]
         days += [(today, [30.0] * 24)]
         df = _fake_df(days)
@@ -325,16 +358,13 @@ class TestWriteOmie(unittest.TestCase):
             with patch.object(pw, "_fetch_omie_window", return_value=df):
                 self.assertTrue(pw.write_omie(cfg))
 
-            combined = json.loads((Path(d) / "omie.data").read_text())
-            self.assertEqual(len(combined), 192)
-            # Today half has data
-            self.assertTrue(all(v == 30.0 for v in combined[:96]))
-            # Tomorrow half is all zeros
-            self.assertEqual(combined[96:], [0.0] * 96)
+            window = json.loads((Path(d) / "omie.data").read_text())
+            self.assertEqual(window["+1"], [0.0] * 96)
+            # Today still has data
+            self.assertTrue(all(v == 30.0 for v in window["0"]))
 
     def test_today_missing_is_fatal(self):
         today = dt.date.today()
-        # Past days only, no today
         days = [(today - dt.timedelta(days=i), [20.0] * 24) for i in range(1, 8)]
         df = _fake_df(days)
 
@@ -342,15 +372,12 @@ class TestWriteOmie(unittest.TestCase):
             cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
             with patch.object(pw, "_fetch_omie_window", return_value=df):
                 self.assertFalse(pw.write_omie(cfg))
-            # No files were written
             self.assertFalse((Path(d) / "omie.data").exists())
             self.assertFalse((Path(d) / "minmax_omie.data").exists())
 
     def test_minmax_uses_only_past_days(self):
-        """Today's and tomorrow's prices must not contaminate the minmax."""
         today    = dt.date.today()
         tomorrow = today + dt.timedelta(days=1)
-        # Past prices in [11, 17]; today and tomorrow are way outside that range
         days = [(today - dt.timedelta(days=i), [10.0 + i] * 24) for i in range(1, 8)]
         days += [(today, [9999.0] * 24), (tomorrow, [-9999.0] * 24)]
         df = _fake_df(days)
@@ -365,9 +392,8 @@ class TestWriteOmie(unittest.TestCase):
             self.assertEqual(minmax["max"], 17.0)
 
     def test_minmax_handles_empty_history(self):
-        """If the past week isn't in the response, write zeros rather than crash."""
         today = dt.date.today()
-        days = [(today, [42.0] * 24)]     # only today, no history
+        days = [(today, [42.0] * 24)]
         df = _fake_df(days)
 
         with tempfile.TemporaryDirectory() as d:
@@ -380,65 +406,97 @@ class TestWriteOmie(unittest.TestCase):
 
 
 # --------------------------------------------------------------------------
-# Suppliers
+# Company tariffs
 # --------------------------------------------------------------------------
 
-class TestSuppliers(unittest.TestCase):
+class TestCompany(unittest.TestCase):
+    EXPECTED_CYCLES = {"SIMPLE", "BI-PEAK", "BI-VALLEY",
+                       "TRI-PEAK", "TRI-SHOULDER", "TRI-VALLEY"}
+
     def test_dataset_shape(self):
-        data = pw.build_suppliers_dataset()
+        data = pw.build_company_dataset()
         self.assertEqual(len(data), 5)
         self.assertIn("Luzboa", data)
         self.assertIn("EDP Comercial", data)
-        for name, props in data.items():
-            self.assertIn("id", props)
-            self.assertIn("margin", props)
-            self.assertGreater(props["margin"], 0)
+        for name, row in data.items():
+            self.assertEqual(set(row.keys()), self.EXPECTED_CYCLES)
 
-    def test_ids_are_unique_and_1_to_5(self):
-        data = pw.build_suppliers_dataset()
-        ids = sorted(props["id"] for props in data.values())
-        self.assertEqual(ids, [1, 2, 3, 4, 5])
+    def test_values_are_strings(self):
+        data = pw.build_company_dataset()
+        for name, row in data.items():
+            for cycle, val in row.items():
+                self.assertIsInstance(val, str, f"{name}/{cycle}")
+                # Must parse as a positive float
+                self.assertGreater(float(val), 0)
 
-    def test_margins_are_midpoints(self):
-        data = pw.build_suppliers_dataset()
-        # EDP Comercial: (0.0120 + 0.0180) / 2 = 0.0150
-        self.assertAlmostEqual(data["EDP Comercial"]["margin"], 0.015)
-        # Luzboa: (0.0050 + 0.0080) / 2 = 0.00650
-        self.assertAlmostEqual(data["Luzboa"]["margin"], 0.00650)
+    def test_supplier_ordering_by_price(self):
+        """Cheaper suppliers must have lower SIMPLE rates than pricier ones."""
+        data = pw.build_company_dataset()
+        order = ["Luzboa", "Coopérnico", "Goldenergy", "Iberdrola", "EDP Comercial"]
+        rates = [float(data[n]["SIMPLE"]) for n in order]
+        self.assertEqual(rates, sorted(rates),
+                         "SIMPLE rates should be non-decreasing in supplier order")
 
-    def test_build_returns_fresh_dict(self):
-        """Mutations to the returned dict must not leak into SUPPLIERS."""
-        data = pw.build_suppliers_dataset()
-        data["Luzboa"]["margin"] = 999.0
-        self.assertNotEqual(pw.SUPPLIERS["Luzboa"]["margin"], 999.0)
+    def test_cycle_relationships(self):
+        """Within one supplier: VALLEY < SIMPLE < SHOULDER < PEAK."""
+        data = pw.build_company_dataset()
+        for name, row in data.items():
+            simple = float(row["SIMPLE"])
+            self.assertLess(float(row["BI-VALLEY"]),  simple, f"{name} BI-VALLEY")
+            self.assertLess(float(row["TRI-VALLEY"]), simple, f"{name} TRI-VALLEY")
+            self.assertGreater(float(row["BI-PEAK"]),      simple, f"{name} BI-PEAK")
+            self.assertGreater(float(row["TRI-PEAK"]),     simple, f"{name} TRI-PEAK")
+            self.assertGreater(float(row["TRI-SHOULDER"]), simple, f"{name} TRI-SHOULDER")
+            # Tri peak should be the most expensive
+            self.assertGreater(float(row["TRI-PEAK"]), float(row["BI-PEAK"]),
+                               f"{name} TRI-PEAK should exceed BI-PEAK")
+
+    def test_string_format_keeps_precision(self):
+        """Values are formatted with 4 decimals for display stability."""
+        data = pw.build_company_dataset()
+        for name, row in data.items():
+            for cycle, val in row.items():
+                # 4 decimal places after the dot
+                self.assertRegex(val, r"^\d+\.\d{4}$",
+                                 f"{name}/{cycle} = {val!r}")
 
     def test_validate_accepts_generated_dataset(self):
-        pw.validate_suppliers_dataset(pw.build_suppliers_dataset())
+        pw.validate_company_dataset(pw.build_company_dataset())
 
     def test_validate_rejects_empty(self):
         with self.assertRaises(AssertionError):
-            pw.validate_suppliers_dataset({})
+            pw.validate_company_dataset({})
 
-    def test_validate_rejects_duplicate_ids(self):
-        bad = {
-            "A": {"id": 1, "margin": 0.01},
-            "B": {"id": 1, "margin": 0.02},   # duplicate id
-        }
+    def test_validate_rejects_missing_cycle(self):
+        bad = pw.build_company_dataset()
+        del bad["Luzboa"]["TRI-PEAK"]
         with self.assertRaises(AssertionError):
-            pw.validate_suppliers_dataset(bad)
+            pw.validate_company_dataset(bad)
 
-    def test_validate_rejects_implausible_margin(self):
-        bad = {"X": {"id": 1, "margin": 5.0}}   # 5 EUR/kWh would be insane
+    def test_validate_rejects_non_string_value(self):
+        bad = pw.build_company_dataset()
+        bad["Luzboa"]["SIMPLE"] = 0.155       # number, not string
         with self.assertRaises(AssertionError):
-            pw.validate_suppliers_dataset(bad)
+            pw.validate_company_dataset(bad)
 
-    def test_write_suppliers_produces_valid_file(self):
+    def test_validate_rejects_unparseable_value(self):
+        bad = pw.build_company_dataset()
+        bad["Luzboa"]["SIMPLE"] = "not a number"
+        with self.assertRaises(AssertionError):
+            pw.validate_company_dataset(bad)
+
+    def test_validate_rejects_implausible_value(self):
+        bad = pw.build_company_dataset()
+        bad["Luzboa"]["SIMPLE"] = "5.0000"    # 5 EUR/kWh = absurd
+        with self.assertRaises(AssertionError):
+            pw.validate_company_dataset(bad)
+
+    def test_write_company_produces_valid_file(self):
         with tempfile.TemporaryDirectory() as d:
             cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
-            self.assertTrue(pw.write_suppliers(cfg))
-            data = json.loads((Path(d) / "suppliers.data").read_text())
-            pw.validate_suppliers_dataset(data)
-            # Round-trip also preserves the 5 entries
+            self.assertTrue(pw.write_company(cfg))
+            data = json.loads((Path(d) / "comp.data").read_text())
+            pw.validate_company_dataset(data)
             self.assertEqual(len(data), 5)
 
 

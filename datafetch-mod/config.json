@@ -9,7 +9,7 @@
     "minmax_file": "minmax_omie.data",
     "minmax_window_days": 7
   },
-  "suppliers": {
-    "output_file": "suppliers.data"
+  "company": {
+    "output_file": "comp.data"
   }
 }

@@ -14,14 +14,14 @@ with the lookup tables the Calculation block memory-maps.
 | Path | Content | Format |
 |---|---|---|
 | `~/.pricewiz/erse.data` | ERSE tariff matrix (4 cycles × 2 seasons × 3 day-types × 96 slots) | Nested JSON per project README |
-| `~/.pricewiz/omie.data` | OMIE prices for today + tomorrow | Flat `[float, × 192]`; tomorrow half zero-filled if unpublished |
+| `~/.pricewiz/omie.data` | OMIE prices, rolling 7-day window keyed by relative day offset | `{"-5":[…96…], …, "0":[…], "+1":[…]}`; missing days zero-filled |
 | `~/.pricewiz/minmax_omie.data` | Min/max OMIE price over the past week | `{"min": float, "max": float}` |
-| `~/.pricewiz/suppliers.data` | Energy suppliers and their average margins (EUR/kWh) | `{name: {"id": int, "margin": float}, …}` |
+| `~/.pricewiz/comp.data` | Per-supplier reference tariffs by cycle (EUR/kWh) | `{name: {SIMPLE, BI-PEAK, BI-VALLEY, TRI-PEAK, TRI-SHOULDER, TRI-VALLEY}}` (string values) |
 | `~/.pricewiz/fetch.log` | Log output | Plain text |
 
-Slot convention: in `omie.data`, index `i ∈ [0, 96)` covers
-`[i·15min, (i+1)·15min)` of **today**; `i ∈ [96, 192)` covers the same
-quarter-hour offsets of **tomorrow**.
+Slot convention: in each day's vector, index `i ∈ [0, 96)` covers
+`[i·15min, (i+1)·15min)`. In `omie.data`, the day key (`"-5".."+1"`)
+selects which calendar day the vector represents, relative to today.
 
 ## Design
 
@@ -31,10 +31,12 @@ quarter-hour offsets of **tomorrow**.
   Recurring execution is delegated to systemd timers — more resilient than
   an in-process scheduler, no dependency on the `schedule` library, and
   automatic catch-up via `Persistent=true`.
-- **Flat arrays.** `omie.data` is a plain 192-float JSON array the
-  Calculation block indexes directly. Tomorrow's half is zero-filled when
-  OMIE hasn't published D+1 yet — consumers check the tomorrow half for
-  a non-zero value before trusting it.
+- **Per-day arrays.** `omie.data` is a dict keyed by relative day offset
+  (`"-5".."+1"`); each value is a 96-float quarter-hour vector. The
+  Calculation block reads the offset it needs without computing date
+  arithmetic. History days that didn't come back from OMIE are zero-filled
+  and a warning is logged; tomorrow is zero-filled before OMIE's ~13:00
+  CET D+1 publication.
 
 ## Install
 
@@ -61,7 +63,7 @@ pip install OMIEData "pandas<=1.5.3"
 python pricewiz_fetch.py                       # all files, exit 0/1
 python pricewiz_fetch.py --erse-only           # regenerate tariff matrix only
 python pricewiz_fetch.py --omie-only           # refresh OMIE only
-python pricewiz_fetch.py --suppliers-only      # regenerate suppliers table only
+python pricewiz_fetch.py --company-only        # regenerate company tariff table only
 python pricewiz_fetch.py --config other.json   # override config path
 python pricewiz_fetch.py -v                    # DEBUG logging
 ```
@@ -78,8 +80,8 @@ python pricewiz_fetch.py -v                    # DEBUG logging
     "minmax_file":         "minmax_omie.data",
     "minmax_window_days":  7
   },
-  "suppliers": {
-    "output_file": "suppliers.data"
+  "company": {
+    "output_file": "comp.data"
   }
 }
 ```
@@ -126,14 +128,16 @@ journalctl --user -u pricewiz-omie.service -f
 python -m unittest test_pricewiz_fetch.py -v
 ```
 
-39 test cases covering: every ERSE (cycle, season, day-type) permutation,
+44 test cases covering: every ERSE (cycle, season, day-type) permutation,
 validation rejection of malformed matrices, OMIE DST expansion
 (23 / 24 / 25 hour days), config precedence and merge semantics, atomic
-file-write lifecycle, the `write_omie` behaviour (full-data happy path,
+file-write lifecycle, the `write_omie` behaviour (7-key window shape,
+correct offset → date mapping, zero-fill of missing history days,
 tomorrow zero-fill, today-missing fatal, minmax-excludes-today,
-empty-history fallback), and the suppliers dataset (shape, unique IDs,
-margin computation, validation rejection of duplicates and implausible
-values).
+empty-history fallback), and the company tariff dataset (shape, string
+values, supplier price ordering, intra-supplier cycle relationships,
+4-decimal format, validation rejection of empty/missing/non-string/
+unparseable/implausible values).
 
 ## Reading from the Calculation block
 
@@ -143,11 +147,14 @@ erse = json.loads((pathlib.Path.home() / ".pricewiz/erse.data").read_text())
 omie = json.loads((pathlib.Path.home() / ".pricewiz/omie.data").read_text())
 
 # Today's price at temporal_index (0..95)
-spot_price = omie[temporal_index]
+spot_price_today = omie["0"][temporal_index]
 
 # Tomorrow's price at the same quarter-hour offset
-spot_price_tomorrow = omie[96 + temporal_index]
-# If that value is 0.0 across the whole second half, D+1 isn't published yet.
+spot_price_tomorrow = omie["+1"][temporal_index]
+# If "+1" is all zeros, D+1 isn't published yet.
+
+# Yesterday's price for comparison
+spot_price_yesterday = omie["-1"][temporal_index]
 
 # Tariff segment
 tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV / C / P
@@ -156,7 +163,8 @@ tariff_segment = erse[tariff_type][season][day_type][temporal_index]  # V / NV /
 mm = json.loads((pathlib.Path.home() / ".pricewiz/minmax_omie.data").read_text())
 y_min, y_max = mm["min"], mm["max"]
 
-# Supplier margins (EUR/kWh) — add to the ERSE base tariff for final price
-suppliers = json.loads((pathlib.Path.home() / ".pricewiz/suppliers.data").read_text())
-margin = suppliers["EDP Comercial"]["margin"]   # -> 0.015
+# Company tariff lookup (string values — convert to float on read)
+comp = json.loads((pathlib.Path.home() / ".pricewiz/comp.data").read_text())
+edp_simple = float(comp["EDP Comercial"]["SIMPLE"])     # → 0.172
+edp_peak   = float(comp["EDP Comercial"]["TRI-PEAK"])   # → 0.2236
 ```

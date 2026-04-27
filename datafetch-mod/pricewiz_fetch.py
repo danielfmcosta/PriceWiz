@@ -7,28 +7,29 @@ Populates ~/.pricewiz/ with the lookup tables the Calculation block
 memory-maps:
 
   ~/.pricewiz/erse.data         ERSE tariff matrix  (96 slots per leaf)
-  ~/.pricewiz/omie.data         OMIE prices for today + tomorrow
-                                (flat 192-float array; tomorrow zero-filled
-                                if not yet published)
+  ~/.pricewiz/omie.data         OMIE prices, rolling 7-day window keyed by
+                                relative day offset ("-5".."+1")
   ~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the
                                 past week
-  ~/.pricewiz/suppliers.data    Energy suppliers and their average margins
-                                (EUR/kWh)
+  ~/.pricewiz/comp.data         Per-supplier reference tariffs (EUR/kWh)
+                                across cycle types
 
 Design
 ------
 * **Config-driven.** Paths and fetch window come from a JSON config file.
 * **One-shot by default.** The script populates the files once and exits;
   recurring execution is delegated to systemd timers.
-* **Flat arrays.** `omie.data` is a plain 192-float JSON array — slots
-  0..95 cover today 00:00-23:45, slots 96..191 cover tomorrow.
+* **Per-day arrays.** `omie.data` is a dict keyed by relative day offset
+  (`"-5".."+1"`); each value is a 96-float quarter-hour vector. History
+  days that didn't come back from OMIE are zero-filled and a warning is
+  logged; tomorrow is zero-filled before OMIE's ~13:00 CET D+1 publication.
 
 CLI
 ---
     python pricewiz_fetch.py              # populate all files, exit 0/1
     python pricewiz_fetch.py --erse-only
     python pricewiz_fetch.py --omie-only
-    python pricewiz_fetch.py --suppliers-only
+    python pricewiz_fetch.py --company-only
     python pricewiz_fetch.py --config /path/to/other.json
     python pricewiz_fetch.py -v           # DEBUG logging
 """
@@ -77,12 +78,12 @@ DEFAULT_CONFIG = {
         "output_file": "erse.data",
     },
     "omie": {
-        "output_file":    "omie.data",          # today + tomorrow, flat 192-float array
+        "output_file":    "omie.data",          # rolling 7-day window keyed by offset
         "minmax_file":    "minmax_omie.data",   # {"min": float, "max": float} over last 7 days
         "minmax_window_days": 7,
     },
-    "suppliers": {
-        "output_file": "suppliers.data",
+    "company": {
+        "output_file": "comp.data",
     },
 }
 
@@ -346,62 +347,88 @@ def write_erse(config: dict) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Suppliers
+# Company tariffs
 # ---------------------------------------------------------------------------
 
-# Energy retailers available in the PriceWiz UI. Values are the midpoint of
-# the published margin range for each supplier, in EUR/kWh, and are applied
-# on top of the ERSE-regulated base tariff. Source: supplier rate cards,
-# tracked manually. If a supplier changes its margin, update this table and
-# let a fetch run regenerate ~/.pricewiz/suppliers.data.
-SUPPLIERS = {
-    "Luzboa":        {"id": 1, "margin": (0.0050 + 0.0080) / 2},
-    "Coopérnico":    {"id": 2, "margin": (0.0060 + 0.0100) / 2},
-    "Goldenergy":    {"id": 3, "margin": (0.0080 + 0.0120) / 2},
-    "EDP Comercial": {"id": 4, "margin": (0.0120 + 0.0180) / 2},
-    "Iberdrola":     {"id": 5, "margin": (0.0100 + 0.0150) / 2},
+# Per-supplier reference tariffs in EUR/kWh, by tariff cycle. The base SIMPLE
+# rate per supplier reflects their relative position in the market (Luzboa
+# cheapest, EDP most expensive). Cycle variants are derived from the SIMPLE
+# rate using fixed multipliers that approximate the typical Portuguese retail
+# spread. Values are stored as strings so trailing-zero precision survives
+# JSON round-trips.
+#
+# These numbers are NOT taken from public rate cards — retail tariffs in
+# Portugal aren't published in machine-readable form. They are plausible
+# stand-ins. Update them manually when better data becomes available.
+
+COMPANY_BASE_RATES = {
+    # supplier:        SIMPLE rate (EUR/kWh)
+    "Luzboa":          0.155,
+    "Coopérnico":      0.158,
+    "Goldenergy":      0.162,
+    "Iberdrola":       0.167,
+    "EDP Comercial":   0.172,
 }
 
+# Multipliers applied to each supplier's SIMPLE rate to produce the cycle-
+# specific rates. VALLEY is cheaper, PEAK more expensive.
+CYCLE_RATIOS = {
+    "BI-VALLEY":    0.55,
+    "BI-PEAK":      1.15,
+    "TRI-VALLEY":   0.50,
+    "TRI-SHOULDER": 1.05,
+    "TRI-PEAK":     1.30,
+}
 
-def build_suppliers_dataset() -> dict:
-    """Return the supplier → {id, margin} table. Pure, no I/O."""
-    return {
-        name: {"id": props["id"], "margin": round(props["margin"], 5)}
-        for name, props in SUPPLIERS.items()
-    }
+CYCLE_KEYS = ["SIMPLE", "BI-PEAK", "BI-VALLEY",
+              "TRI-PEAK", "TRI-SHOULDER", "TRI-VALLEY"]
 
 
-def validate_suppliers_dataset(data: dict) -> None:
+def build_company_dataset() -> dict:
+    """Return the supplier → cycle → tariff string table. Pure, no I/O."""
+    out = {}
+    for name, base in COMPANY_BASE_RATES.items():
+        row = {"SIMPLE": f"{base:.4f}"}
+        for cycle, ratio in CYCLE_RATIOS.items():
+            row[cycle] = f"{base * ratio:.4f}"
+        # Reorder keys to match CYCLE_KEYS for stable file output
+        out[name] = {k: row[k] for k in CYCLE_KEYS}
+    return out
+
+
+def validate_company_dataset(data: dict) -> None:
     """Assert shape invariants; raise AssertionError on violation."""
-    assert data, "suppliers dataset is empty"
-    ids_seen = set()
-    for name, props in data.items():
+    assert data, "company dataset is empty"
+    expected_keys = set(CYCLE_KEYS)
+    for name, row in data.items():
         assert isinstance(name, str) and name, f"bad supplier name {name!r}"
-        assert set(props.keys()) >= {"id", "margin"}, \
-            f"{name}: missing id/margin (got {list(props.keys())})"
-        assert isinstance(props["id"], int) and props["id"] > 0, \
-            f"{name}: id must be a positive int"
-        assert props["id"] not in ids_seen, f"duplicate id {props['id']}"
-        ids_seen.add(props["id"])
-        assert isinstance(props["margin"], (int, float)), \
-            f"{name}: margin must be numeric"
-        assert 0 <= props["margin"] < 1, \
-            f"{name}: margin {props['margin']} outside sane EUR/kWh range"
+        got = set(row.keys())
+        assert got == expected_keys, \
+            f"{name}: cycles {got - expected_keys or expected_keys - got} mismatch"
+        for cycle, val in row.items():
+            assert isinstance(val, str), \
+                f"{name}/{cycle}: value must be a string (got {type(val).__name__})"
+            try:
+                num = float(val)
+            except ValueError:
+                raise AssertionError(f"{name}/{cycle}: '{val}' is not numeric")
+            assert 0 < num < 1, \
+                f"{name}/{cycle}: {num} EUR/kWh outside sane range (0, 1)"
 
 
-def write_suppliers(config: dict) -> bool:
-    """Build, validate, and atomically persist suppliers.data. Returns success."""
+def write_company(config: dict) -> bool:
+    """Build, validate, and atomically persist comp.data. Returns success."""
     try:
         out_dir = resolve_output_dir(config)
-        target  = out_dir / config["suppliers"]["output_file"]
-        data = build_suppliers_dataset()
-        validate_suppliers_dataset(data)
+        target  = out_dir / config["company"]["output_file"]
+        data = build_company_dataset()
+        validate_company_dataset(data)
         _atomic_write_json(target, data, pretty=True)
-        logging.info("Suppliers table written (%d entries) -> %s",
+        logging.info("Company tariffs written (%d suppliers) -> %s",
                      len(data), target)
         return True
     except Exception:
-        logging.exception("Failed to write suppliers data")
+        logging.exception("Failed to write company data")
         return False
 
 
@@ -498,35 +525,48 @@ def _extract_day(df_pt, target_date: dt.date) -> Optional[list[float]]:
     return _hourly_to_96_slots(hourly)
 
 
+OMIE_HISTORY_DAYS = 5     # -5..-1 in omie.data (per spec)
+
+
 def write_omie(config: dict) -> bool:
     """Fetch OMIE prices and write two files atomically.
 
     Writes:
-      * ``omie.data``         — today + tomorrow as a single flat 192-float
-                                array. Slots 0..95 cover today, 96..191 cover
-                                tomorrow. Tomorrow is zero-filled if OMIE has
-                                not yet published it. Today failing is fatal.
-      * ``minmax_omie.data``  — ``{"min": float, "max": float}`` over the past
-                                N days (default 7, excluding today and
-                                tomorrow). Logs a warning and writes zeros if
-                                no history came back.
+      * ``omie.data`` — rolling 7-day window keyed by relative day offset:
 
-    One HTTP request covers the whole window (T-N .. T+1) to keep the fetch
-    cheap.
+            {
+              "-5": [...96 floats...],   # 5 days ago
+              ...
+              "-1": [...96 floats...],   # yesterday
+              "0":  [...96 floats...],   # today
+              "+1": [...96 floats...]    # tomorrow (zeros if unpublished)
+            }
+
+        Today's data is mandatory; absence aborts the run with no files
+        touched. History days that didn't come back in the OMIE response
+        are zero-filled and a warning is logged. "+1" is always written;
+        zero-filled before OMIE's ~13:00 CET D+1 publication.
+
+      * ``minmax_omie.data`` — ``{"min": float, "max": float}`` over the
+        past ``minmax_window_days`` (default 7, excluding today and
+        tomorrow).
+
+    One HTTP request covers the whole window (T-N .. T+1).
     """
     out_dir      = resolve_output_dir(config)
     omie_cfg     = config["omie"]
     omie_path    = out_dir / omie_cfg["output_file"]
     minmax_path  = out_dir / omie_cfg["minmax_file"]
-    window_days  = int(omie_cfg.get("minmax_window_days", 7))
+    minmax_days  = int(omie_cfg.get("minmax_window_days", 7))
 
     today    = dt.date.today()
     tomorrow = today + dt.timedelta(days=1)
-    window_start = today - dt.timedelta(days=window_days)
+    # Fetch wide enough to cover both omie.data history and the minmax window
+    fetch_start = today - dt.timedelta(days=max(OMIE_HISTORY_DAYS, minmax_days))
 
-    df = _fetch_omie_window(window_start, tomorrow)
+    df = _fetch_omie_window(fetch_start, tomorrow)
     if df is None:
-        logging.error("No OMIE data returned for [%s, %s].", window_start, tomorrow)
+        logging.error("No OMIE data returned for [%s, %s].", fetch_start, tomorrow)
         return False
 
     df_pt = df[df["CONCEPT"] == "PRICE_PT"]
@@ -540,22 +580,47 @@ def write_omie(config: dict) -> bool:
         logging.error("Today's (%s) OMIE prices are not in the response.", today)
         return False
 
-    # Tomorrow — zero-fill if not yet published.
+    window: dict[str, list[float]] = {}
+    missing_history = []
+
+    # History: -5..-1
+    for offset in range(OMIE_HISTORY_DAYS, 0, -1):
+        d = today - dt.timedelta(days=offset)
+        vec = _extract_day(df_pt, d)
+        if vec is None:
+            window[f"-{offset}"] = [0.0] * SLOTS_PER_DAY
+            missing_history.append(d.isoformat())
+        else:
+            window[f"-{offset}"] = vec
+
+    # Today
+    window["0"] = today_vec
+
+    # Tomorrow
     tomorrow_vec = _extract_day(df_pt, tomorrow)
     if tomorrow_vec is None:
-        tomorrow_vec = [0.0] * SLOTS_PER_DAY
+        window["+1"] = [0.0] * SLOTS_PER_DAY
         tomorrow_status = "zero-filled (D+1 not yet published)"
     else:
+        window["+1"] = tomorrow_vec
         tomorrow_status = "D+1 available"
 
-    combined = today_vec + tomorrow_vec
-    _atomic_write_json(omie_path, combined)
-    logging.info("omie.data written (%d slots, %s) -> %s",
-                 len(combined), tomorrow_status, omie_path)
+    if missing_history:
+        logging.warning(
+            "omie.data: %d historical day(s) zero-filled (missing from response): %s",
+            len(missing_history), ", ".join(missing_history),
+        )
 
-    # Minmax over the past window_days (excluding today and tomorrow).
+    _atomic_write_json(omie_path, window)
+    logging.info(
+        "omie.data written (%d days: %s; %s) -> %s",
+        len(window), ", ".join(sorted(window.keys(), key=lambda k: int(k))),
+        tomorrow_status, omie_path,
+    )
+
+    # Minmax over the past minmax_days (excluding today and tomorrow).
     past_prices = []
-    for offset in range(1, window_days + 1):
+    for offset in range(1, minmax_days + 1):
         d = today - dt.timedelta(days=offset)
         vec = _extract_day(df_pt, d)
         if vec is not None:
@@ -622,20 +687,20 @@ def main(argv=None) -> None:
                       help="Only regenerate the ERSE tariff matrix.")
     only.add_argument("--omie-only", action="store_true",
                       help="Only refresh OMIE data.")
-    only.add_argument("--suppliers-only", action="store_true",
-                      help="Only regenerate the suppliers table.")
+    only.add_argument("--company-only", action="store_true",
+                      help="Only regenerate the company tariff table.")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
     _setup_logging(config, args.verbose)
 
-    any_only = args.erse_only or args.omie_only or args.suppliers_only
+    any_only = args.erse_only or args.omie_only or args.company_only
     results = []
     if args.erse_only or not any_only:
         results.append(write_erse(config))
-    if args.suppliers_only or not any_only:
-        results.append(write_suppliers(config))
+    if args.company_only or not any_only:
+        results.append(write_company(config))
     if args.omie_only or not any_only:
         results.append(write_omie(config))
 
