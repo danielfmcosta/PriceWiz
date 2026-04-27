@@ -12,7 +12,7 @@ def color_map_static(state, t):
         if state == "C":
             return "yellow"
         if state == "P":
-            return "red"  # fallback (not really used in BI, but safe)
+            return "red" 
 
     # -------------------------
     # TRI- cycles
@@ -25,14 +25,14 @@ def color_map_static(state, t):
         if state == "P":
             return "red"
         if state == "NV":
-            return "yellow"  # fallback if NV appears unexpectedly
+            return "yellow" 
 
     # -------------------------
     # SIMPLE
     # -------------------------
 
     if t == "SIMPLE":
-        return "blue" #Maybe change latter
+        return "blue" #Maybe change later
     
     # -------------------------
     # Default fallback
