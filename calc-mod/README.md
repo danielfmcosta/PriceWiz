@@ -28,12 +28,6 @@ Multi-day computation is supported (192 time slots = 2 days)
 CLI tools are used for debugging and validation
 DEBUG / CLI MODE
 
-To run the calculation engine manually and inspect output:
-
-python3 scripts/test.py
-
-This provides a temporary visualization/debug layer until GUI integration is completed.
-
 SYSTEM ARCHITECTURE
 CALCULATION ENGINE
 
