@@ -1,9 +1,7 @@
 Calculation Module
-
 =============================
 
-Developer
-Luis Fundevila
+Developer: Luis Fundevila
 
 OVERVIEW
 
@@ -12,107 +10,146 @@ PriceWiz is a modular energy pricing calculation engine based on ERSE tariff str
 This module is responsible for:
 
 Processing pricing inputs
-Applying tariff logic
+Applying tariff logic and mapping rules
+Computing real-time and historical price contexts
 Generating visualization-ready outputs (charts, colors, labels)
 
-It operates independently from data ingestion and storage systems.
+It is designed as a pure computation layer, independent of GUI and data ingestion systems.
 
 CURRENT DEVELOPMENT STATE
 
-At this stage of development:
+At this stage:
 
 The calculation engine is fully functional
 No graphical user interface (GUI) is implemented yet
 Data ingestion is handled externally (data-fetch module)
-CLI tools are used for testing and validation
-Multi-day computation (192 slots) is supported
-DEVELOPMENT / DEBUG MODE
-CLI DEBUG OUTPUT (NO GUI)
+A UNIX socket interface is used for communication
+Multi-day computation is supported (192 time slots = 2 days)
+CLI tools are used for debugging and validation
+DEBUG / CLI MODE
 
-To run the calculation block and view processed output in terminal:
+To run the calculation engine manually and inspect output:
 
 python3 scripts/test.py
 
-This acts as a temporary visualization layer until the GUI is implemented.
+This provides a temporary visualization/debug layer until GUI integration is completed.
 
-UPDATE INTERVAL
-
-The system update interval is currently set to:
-
-60 seconds
-
-To modify this value, edit:
-
-src/services/updater.py
-SYSTEM ARCHITECTURE NOTES
+SYSTEM ARCHITECTURE
 CALCULATION ENGINE
 
-The calculation module:
+The core module:
 
-Consumes pre-processed pricing data (ERSE + OMIE)
-Computes real-time pricing context
-Generates multi-day outputs (192 time slots)
-Produces structured JSON payloads for downstream systems
-COMMUNICATION LAYER
+Loads pre-processed datasets:
+ERSE tariff data (erse.data)
+OMIE price data (omie.data)
+Company pricing overrides (comp.data)
+Computes price vectors based on tariff rules
+Supports:
+Fixed tariffs (ERSE-based)
+Dynamic tariffs (OMIE-based)
+Generates structured output for visualization
+TARIFF LOGIC
 
-The calculation engine communicates with external modules (e.g. GUI) via UNIX sockets.
+Tariff selection is handled by:
 
-Data is served on request (GET)
-Output is formatted as JSON
-Designed for continuous updates
-Supports interrupt-safe shutdown (KeyboardInterrupt handling)
+tariff(tariff_type, tariff_period)
+
+Supported mappings:
+
+Bi-hourly (daily / weekly) → BI cycles
+Tri-hourly (daily / weekly) → TRI cycles
+Simple tariff → flat pricing
+Indexed → dynamic OMIE pricing
+
+Internal rule mapping:
+
+BI: Valley / Peak
+TRI: Valley / Shoulder / Peak
+SIMPLE: flat state
+COMMUNICATION LAYER (SOCKET API)
+
+The engine communicates via UNIX domain socket:
+
+~/.pricewiz/socket.sock
+
+Behavior:
+
+Stateless request/response model
+Receives JSON payload
+Returns computed JSON response
+Handles errors safely per request
+Supports continuous runtime operation
+
+Required request fields:
+
+company
+tariff_type
+tariff_period
+contracted_power
+local
+pv_capacity
+pv_efficiency
 OUTPUT STRUCTURE
 
-The system generates:
+Each response contains:
 
-Current State
-Current OMIE price
-Current tariff color
-Next price movement (increase / decrease)
-Charts
+CORE STATE
+timestamp → current system time
+current_omie_price → price at current slot
+current_erse_color → tariff classification color
+upcoming_sub_label → next price change event
+CHART DATA
 
-Charts are generated as forward-looking time windows and include:
+Four chart resolutions:
 
-[time, price, color, erse_state]
+barchart24
+barchart18
+barchart12
+barchart6
+
+Each entry:
+
+[time, price, color]
 
 Where:
 
 time → HH:MM (15-minute resolution)
-price → OMIE price (€/kWh)
-color → tariff-based visualization (green / yellow / red)
-erse_state → raw ERSE classification (V, NV, C, P)
-COLOR MAPPING
+price → €/kWh value
+color → visualization state (green/yellow/red/gray)
+COLOR SYSTEM
+Static tariffs (ERSE-based)
+V (Valley) → green
+NV (Non-Valley / Peak equivalent) → red
+C (Shoulder) → yellow
+P (Peak) → red
+SIMPLE → blue
+Dynamic tariffs (OMIE-based)
 
-Color output is dynamically derived from tariff type:
+Prices are normalized across range:
 
-BI tariffs
-V → green
-NV → red
-TRI tariffs
-V → green
-C → yellow
-P → red
+Low → green
+Mid → yellow
+High → red
+MULTI-DAY MODEL
 
-This ensures consistent visualization across tariff models.
+The system operates on:
 
-MULTI-DAY SUPPORT
+192 time slots = 48 hours (2 days)
 
-The engine operates on a 192-slot timeline (2 days):
+This enables:
 
-Enables seamless transition across midnight
-Supports forward-looking analysis
-Ensures continuous chart rendering beyond a single day
-TARIFF MODEL NOTE
-
-The function tariff_type() (defined in src/pricewiz/core/time_utils.py) currently returns:
-
-"Ciclo-Semanal BI"
-
-This is a temporary placeholder until dynamic tariff selection is implemented.
-
+Cross-midnight continuity
+Forward-looking price visualization
+Stable chart generation across day boundaries
+INTERNAL NOTES
+tariff_type() is now fully integrated via compute() logic (no longer a fixed placeholder)
+OMIE pricing supports two-day concatenation (0 and +1)
+System is designed to remain stable under continuous socket operation
+Error handling is per-request to prevent service interruption
 IMPORTANT NOTES
-This module is calculation-only and does not manage data ingestion
-Designed to integrate with external data-fetch and GUI modules
-Socket communication layer is stable and production-oriented
-GUI integration is still pending implementation
+This module is purely computational
+It does not handle data ingestion (handled externally)
+It does not include GUI components
+Socket interface is the primary integration point
+Designed for backend-first architecture and real-time updates
 END OF FILE
