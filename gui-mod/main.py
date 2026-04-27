@@ -2,6 +2,7 @@ import sys
 from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import Qt
 
 from config import APP_NAME, FULLSCREEN
 from models.app_state import AppState
@@ -31,6 +32,7 @@ def main() -> int:
     controller = GUIController(window)
 
     if FULLSCREEN:
+        window.setWindowFlag(Qt.FramelessWindowHint, True)
         window.showFullScreen()
     else:
         window.show()

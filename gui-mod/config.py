@@ -6,7 +6,7 @@ APP_NAME = "PriceWiz"
 # GUI
 WINDOW_WIDTH = 800
 WINDOW_HEIGHT = 480
-FULLSCREEN = False  
+FULLSCREEN = True  
 
 # UNIX socket
 SOCKET_PATH = str(Path("~/.pricewiz/socket.sock").expanduser())
