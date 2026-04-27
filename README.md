@@ -37,11 +37,11 @@ Dataset format (erse.data)
         }
         "CICLO-SEMANAL TRI": {
                 "WINTER": {
-                        "WEEKDAY":["V", "C", "P", "NV"..., "V"]
-                        "SATURDAY":["V", "C", "P", "NV"..., "V"]
-                        "SUNDAY":["V", "C", "P", "NV"..., "V"]
+                        "WEEKDAY":["V", "C", "P", ..., "V"]
+                        "SATURDAY":["V", "C", "P", ..., "V"]
+                        "SUNDAY":["V", "C", "P", ..., "V"]
                 },
-                "SUMM":...
+                "SUMMER":...
         ...
         "CICLO-DIARIO BI": {...
 }    
