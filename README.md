@@ -138,14 +138,20 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
 All requests sent from the GUI to the `Calculation` block must include a JSON payload containing the user's energy profile. This ensures calculations are tailored to the specific provider, tariff structure, and geographical location.
 
 Each request must include the following fields:
-* `company`: The name of the energy provider (e.g., "Galp").
-* `tariff`: The type of billing structure (e.g., "dynamic", "bi-hourly").
-* `local`: The postal code for location-based data (format: `0000-000`).
-* `pv`: The photovoltaic peak power capacity in Watts (numerical string).
+* `rate1`: If user tariff type is simples, this is rate user is charged by their power company. If user tariff type is bi-hourly or tri-hourly, this is the VALLEY rate charged. (Fixed fees, taxes, discounts are not considered).
+* `rate2`: If user tariff type is bi-hourly, this is the NON-VALLEY rate user is charged by their power company. If user tariff type is tri-hourly, this is the SHOULDER rate charged.
+* `rate3`: If user tariff type is tri-hourly, this is the PEAK rate user is charged by their power company.
+* `sellPVrate`: This is the rate power company pays to the user per kwh fed back to the grid. (only for PV users)
+* `tariff`: The type of billing structure (e.g., "dynamic", "bi-hourly", etc.).
+* `local`: The postal code for location-based data (format: `0000-000`). (only for PV users)
+* `pv`: The photovoltaic peak power capacity in Watts (numerical string). (only for PV users)
 
 ```json
 {
-  "company": "Galp",
+  "rate1": "0.1561",
+  "rate2": "0.1561",
+  "rate3": "0.1561",
+  "sellPVrate": "0.1561",
   "tariff": "dynamic",
   "local": "4250-320",
   "pv": "400"
