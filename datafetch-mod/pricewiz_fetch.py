@@ -1,4 +1,10 @@
 #!/usr/bin/env python3
+## @file pricewiz_fetch.py
+#  @brief PriceWiz Data Fetch block — populates `~/.pricewiz/` with the lookup
+#         tables the Calculation block memory-maps.
+#  @author António Miguel Ferreira da Silva (up202204868)
+#  @see CONSUMER_GUIDE.md  Quick reference for downstream block authors
+#  @see API_REFERENCE.md   Detailed function-level reference
 """
 PriceWiz - Data Fetch Block
 ===========================
@@ -92,6 +98,10 @@ DEFAULT_CONFIG = {
 # Configuration
 # ---------------------------------------------------------------------------
 
+## @brief Load the runtime configuration, falling back to DEFAULT_CONFIG.
+#  @param path Optional explicit path; otherwise auto-discovered from
+#              `./config.json` then `~/.pricewiz/config.json`.
+#  @return Fully-populated config dict — callers never need to guard against KeyError.
 def load_config(path: Optional[Path] = None) -> dict:
     """Load JSON config, falling back to DEFAULT_CONFIG for missing keys.
 
@@ -133,6 +143,9 @@ def _merged(base: dict, override: dict) -> dict:
     return result
 
 
+## @brief Expand `~` in `config["output_folder"]` and create the directory if needed.
+#  @param config Config dict from load_config().
+#  @return Absolute Path to the output directory.
 def resolve_output_dir(config: dict) -> Path:
     """Expand `~` and return the output directory, creating it if needed."""
     out = Path(config["output_folder"]).expanduser()
@@ -273,6 +286,9 @@ def semanal_tri_sunday() -> list[str]:
 # ERSE top-level
 # ---------------------------------------------------------------------------
 
+## @brief Assemble the complete ERSE tariff matrix.
+#  @return Nested dict: `{cycle: {season: {day_type: [96 labels]}}}`.
+#          Bi-hourly cycles use `{V, NV}`; tri-hourly use `{V, C, P}`.
 def build_erse_dataset() -> dict:
     """Return the full ERSE tariff matrix (pure, no I/O)."""
     bi_d    = diario_bi()
@@ -316,6 +332,10 @@ def build_erse_dataset() -> dict:
     }
 
 
+## @brief Shape-check an ERSE matrix; raises AssertionError on the first violation.
+#  @param data Output of build_erse_dataset() (or a file just read from disk).
+#  @throws AssertionError When a leaf is the wrong length or contains
+#                         labels outside the cycle's allowed vocabulary.
 def validate_erse_dataset(data: dict) -> None:
     """Assert shape invariants; raise AssertionError on violation."""
     for cycle, seasons in data.items():
@@ -329,6 +349,9 @@ def validate_erse_dataset(data: dict) -> None:
                 assert not bad, f"{cycle}/{season}/{day} has bad labels {bad}"
 
 
+## @brief Build, validate, and atomically persist erse.data.
+#  @param config Config dict from load_config().
+#  @return True on success, False on any exception (logged, never re-raised).
 def write_erse(config: dict) -> bool:
     """Build, validate, and atomically persist erse.data. Returns success."""
     try:
@@ -384,6 +407,9 @@ CYCLE_KEYS = ["SIMPLE", "BI-PEAK", "BI-VALLEY",
               "TRI-PEAK", "TRI-SHOULDER", "TRI-VALLEY"]
 
 
+## @brief Compute the per-supplier × per-cycle tariff table.
+#  @return `{supplier: {cycle: "0.NNNN"}}` — values are 4-decimal-place strings,
+#          one per cycle in CYCLE_KEYS order.
 def build_company_dataset() -> dict:
     """Return the supplier → cycle → tariff string table. Pure, no I/O."""
     out = {}
@@ -396,6 +422,10 @@ def build_company_dataset() -> dict:
     return out
 
 
+## @brief Shape-check a company tariff table; raises on the first violation.
+#  @param data Output of build_company_dataset() (or a file read from disk).
+#  @throws AssertionError On empty tables, missing/extra cycles,
+#                         non-string values, or implausible numeric ranges.
 def validate_company_dataset(data: dict) -> None:
     """Assert shape invariants; raise AssertionError on violation."""
     assert data, "company dataset is empty"
@@ -416,6 +446,9 @@ def validate_company_dataset(data: dict) -> None:
                 f"{name}/{cycle}: {num} EUR/kWh outside sane range (0, 1)"
 
 
+## @brief Build, validate, and atomically persist comp.data.
+#  @param config Config dict from load_config().
+#  @return True on success, False on any exception (logged, never re-raised).
 def write_company(config: dict) -> bool:
     """Build, validate, and atomically persist comp.data. Returns success."""
     try:
@@ -528,6 +561,11 @@ def _extract_day(df_pt, target_date: dt.date) -> Optional[list[float]]:
 OMIE_HISTORY_DAYS = 5     # -5..-1 in omie.data (per spec)
 
 
+## @brief Fetch OMIE prices for a 7-day window and write `omie.data` + `minmax_omie.data`.
+#  @param config Config dict from load_config().
+#  @return True on success, False if the window fetch failed or today's row
+#          was missing from the OMIE response. History days missing from
+#          the response are zero-filled (warning logged) but do not fail.
 def write_omie(config: dict) -> bool:
     """Fetch OMIE prices and write two files atomically.
 
@@ -678,6 +716,9 @@ def _setup_logging(config: dict, verbose: bool) -> None:
     )
 
 
+## @brief CLI entry-point. Parses args, loads config, dispatches the
+#         requested writers, exits 0 on success or 1 on any failure.
+#  @param argv Optional argv list (test seam); defaults to sys.argv.
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(description="PriceWiz data-fetch block (one-shot).")
     parser.add_argument("--config", type=Path, default=None,

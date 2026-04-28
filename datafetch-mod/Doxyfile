@@ -1,0 +1,89 @@
+# Doxyfile for PriceWiz — datafetch-mod
+# Generates HTML documentation from the Python source (annotated with ## @brief
+# blocks) plus the existing markdown narrative pages. To rebuild:
+#
+#     doxygen Doxyfile
+#
+# Output ends up in docs/html/index.html (open in a browser).
+
+#---------------------------------------------------------------------------
+# Project
+#---------------------------------------------------------------------------
+PROJECT_NAME           = "PriceWiz · datafetch-mod"
+PROJECT_BRIEF          = "OMIE + ERSE data-fetch block for the PriceWiz monitoring tool"
+PROJECT_NUMBER         =
+OUTPUT_DIRECTORY       = docs
+CREATE_SUBDIRS         = NO
+
+#---------------------------------------------------------------------------
+# Input
+#---------------------------------------------------------------------------
+INPUT                  = pricewiz_fetch.py \
+                         README.md \
+                         CONSUMER_GUIDE.md \
+                         API_REFERENCE.md
+FILE_PATTERNS          = *.py *.md
+RECURSIVE              = NO
+
+# Use the README as the landing page
+USE_MDFILE_AS_MAINPAGE = README.md
+
+#---------------------------------------------------------------------------
+# Python handling
+#---------------------------------------------------------------------------
+# Doxygen has built-in Python support but treats it more like Java than C.
+OPTIMIZE_OUTPUT_JAVA   = YES
+EXTRACT_ALL            = YES
+EXTRACT_PRIVATE        = YES        # show _private helpers
+EXTRACT_STATIC         = YES
+EXTRACT_LOCAL_METHODS  = YES
+HIDE_UNDOC_MEMBERS     = NO
+HIDE_UNDOC_CLASSES     = NO
+HIDE_SCOPE_NAMES       = NO
+
+# Pull docstrings as documentation
+PYTHON_DOCSTRING       = YES
+
+#---------------------------------------------------------------------------
+# Output
+#---------------------------------------------------------------------------
+GENERATE_HTML          = YES
+HTML_OUTPUT            = html
+HTML_FILE_EXTENSION    = .html
+HTML_DYNAMIC_MENUS     = YES
+HTML_COLORSTYLE        = AUTO_LIGHT  # respects user's prefers-color-scheme
+DISABLE_INDEX          = NO
+GENERATE_TREEVIEW      = YES         # left-side navigation tree
+FULL_SIDEBAR           = NO
+
+# Don't generate LaTeX/man/etc. — HTML is enough
+GENERATE_LATEX         = NO
+GENERATE_MAN           = NO
+GENERATE_RTF           = NO
+GENERATE_XML           = NO
+
+#---------------------------------------------------------------------------
+# Source code
+#---------------------------------------------------------------------------
+SOURCE_BROWSER         = YES         # cross-link from docs to source
+INLINE_SOURCES         = NO
+STRIP_CODE_COMMENTS    = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+#---------------------------------------------------------------------------
+# Misc
+#---------------------------------------------------------------------------
+QUIET                  = NO
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = NO          # noisy on Python — many internals are obvious
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = NO          # don't nag for @param on every helper
+
+# Markdown extensions (tables, fenced code, autolinks)
+MARKDOWN_SUPPORT       = YES
+TOC_INCLUDE_HEADINGS   = 3
+
+# Inheritance graphs aren't useful here — kill them for speed
+HAVE_DOT               = NO
+CLASS_DIAGRAMS         = NO
