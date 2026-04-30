@@ -207,8 +207,6 @@ class TestConfig(unittest.TestCase):
     def test_defaults_when_no_file(self):
         cfg = pw.load_config(Path("/nonexistent/nowhere.json"))
         self.assertEqual(cfg["omie"]["output_file"], "omie.data")
-        self.assertEqual(cfg["omie"]["minmax_file"], "minmax_omie.data")
-        self.assertEqual(cfg["omie"]["minmax_window_days"], 7)
         self.assertEqual(cfg["company"]["output_file"], "comp.data")
 
     def test_user_config_overrides(self):
@@ -216,14 +214,13 @@ class TestConfig(unittest.TestCase):
             cfg_path = Path(d) / "cfg.json"
             cfg_path.write_text(json.dumps({
                 "output_folder": "/tmp/somewhere",
-                "omie": {"minmax_window_days": 14},
+                "company": {"output_file": "alt.data"},
             }))
             cfg = pw.load_config(cfg_path)
             self.assertEqual(cfg["output_folder"], "/tmp/somewhere")
-            self.assertEqual(cfg["omie"]["minmax_window_days"], 14)
+            self.assertEqual(cfg["company"]["output_file"], "alt.data")
             # Unspecified keys fall back to defaults
             self.assertEqual(cfg["omie"]["output_file"], "omie.data")
-            self.assertEqual(cfg["omie"]["minmax_file"], "minmax_omie.data")
             self.assertEqual(cfg["erse"]["output_file"], "erse.data")
 
     def test_malformed_file_falls_back_to_defaults(self):
@@ -234,9 +231,8 @@ class TestConfig(unittest.TestCase):
             self.assertEqual(cfg, pw._merged(pw.DEFAULT_CONFIG, {}))
 
     def test_merged_does_not_mutate_defaults(self):
-        pw._merged(pw.DEFAULT_CONFIG, {"omie": {"minmax_window_days": 30}})
-        # Original DEFAULT_CONFIG must still show 7
-        self.assertEqual(pw.DEFAULT_CONFIG["omie"]["minmax_window_days"], 7)
+        pw._merged(pw.DEFAULT_CONFIG, {"company": {"output_file": "x.data"}})
+        self.assertEqual(pw.DEFAULT_CONFIG["company"]["output_file"], "comp.data")
 
 
 # --------------------------------------------------------------------------
@@ -373,36 +369,6 @@ class TestWriteOmie(unittest.TestCase):
             with patch.object(pw, "_fetch_omie_window", return_value=df):
                 self.assertFalse(pw.write_omie(cfg))
             self.assertFalse((Path(d) / "omie.data").exists())
-            self.assertFalse((Path(d) / "minmax_omie.data").exists())
-
-    def test_minmax_uses_only_past_days(self):
-        today    = dt.date.today()
-        tomorrow = today + dt.timedelta(days=1)
-        days = [(today - dt.timedelta(days=i), [10.0 + i] * 24) for i in range(1, 8)]
-        days += [(today, [9999.0] * 24), (tomorrow, [-9999.0] * 24)]
-        df = _fake_df(days)
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
-            with patch.object(pw, "_fetch_omie_window", return_value=df):
-                self.assertTrue(pw.write_omie(cfg))
-
-            minmax = json.loads((Path(d) / "minmax_omie.data").read_text())
-            self.assertEqual(minmax["min"], 11.0)
-            self.assertEqual(minmax["max"], 17.0)
-
-    def test_minmax_handles_empty_history(self):
-        today = dt.date.today()
-        days = [(today, [42.0] * 24)]
-        df = _fake_df(days)
-
-        with tempfile.TemporaryDirectory() as d:
-            cfg = pw._merged(pw.DEFAULT_CONFIG, {"output_folder": d})
-            with patch.object(pw, "_fetch_omie_window", return_value=df):
-                self.assertTrue(pw.write_omie(cfg))
-
-            minmax = json.loads((Path(d) / "minmax_omie.data").read_text())
-            self.assertEqual(minmax, {"min": 0.0, "max": 0.0})
 
 
 # --------------------------------------------------------------------------

@@ -26,14 +26,8 @@ module's public surface.
   "output_folder": "~/.pricewiz",
   "log_file": "fetch.log",
   "erse": { "output_file": "erse.data" },
-  "omie": {
-    "output_file":         "omie.data",
-    "minmax_file":         "minmax_omie.data",
-    "minmax_window_days":  7
-  },
-  "company": {
-    "output_file": "comp.data"
-  }
+  "omie": { "output_file": "omie.data" },
+  "company": { "output_file": "comp.data" }
 }
 ```
 
@@ -278,16 +272,14 @@ before `H2`) and delegates to `_hourly_to_96_slots`.
 
 ### `write_omie(config: dict) -> bool`
 
-Fetch `[today − max(OMIE_HISTORY_DAYS, minmax_window_days), tomorrow]` in a
-single request, filter Portugal with `CONCEPT == 'PRICE_PT'`, and write two
-files atomically.
+Fetch `[today − OMIE_HISTORY_DAYS, tomorrow]` in a single request, filter
+Portugal with `CONCEPT == 'PRICE_PT'`, and atomically write `omie.data`.
 
-**Files written:**
+**File written:**
 
 | File | Format | Notes |
 |---|---|---|
 | `omie.data` | `{"-5":[…], "-4":[…], …, "-1":[…], "0":[…], "+1":[…]}` | 7 keys total: `OMIE_HISTORY_DAYS` history days + today + tomorrow. Each value is a 96-float quarter-hour vector. |
-| `minmax_omie.data` | `{"min": float, "max": float}` | Min and max over the past `minmax_window_days` of quarter-hour prices, excluding today and tomorrow. |
 
 **Zero-fill semantics:**
 
@@ -295,7 +287,7 @@ files atomically.
   a warning is logged (lists the missing dates).
 - Tomorrow ("+1") is written as 96 zeros if not yet published; logged at
   INFO level rather than warning since this is normal before ~13:00 CET.
-- "0" (today) is mandatory — its absence aborts the run with no files
+- "0" (today) is mandatory — its absence aborts the run with no file
   touched.
 
 **Returns `False` if:**
@@ -304,9 +296,6 @@ files atomically.
 - Today's row isn't in the response.
 
 In those cases no file is overwritten; the previous snapshot stays in place.
-
-If the past `minmax_window_days` window yields zero data (rare), `minmax_omie.data`
-is written as `{"min": 0.0, "max": 0.0}` and a warning is logged.
 
 ---
 
@@ -374,14 +363,12 @@ main() → load_config() → _setup_logging()
 ```
 main() → load_config() → _setup_logging()
       → write_omie(cfg) → resolve_output_dir()
-                       → _fetch_omie_window(today - max(N, M), tomorrow)
+                       → _fetch_omie_window(today - OMIE_HISTORY_DAYS, tomorrow)
                        → filter  CONCEPT == 'PRICE_PT'
                        → for offset in -5..-1: _extract_day() → vec or zero-fill
                        → _extract_day(today)    → today_vec  (mandatory)
                        → _extract_day(tomorrow) → tomorrow_vec or zero-fill
                        → _atomic_write_json(omie.data)             # 7-key dict
-                       → min/max over past M days (excluding today/tomorrow)
-                       → _atomic_write_json(minmax_omie.data)
 ```
 
 **Company-only run** (`--company-only`):
@@ -419,13 +406,6 @@ spot_price_tomorrow = omie["+1"][temporal_index]
 
 # Yesterday's price for comparison / charts
 spot_price_yesterday = omie["-1"][temporal_index]
-```
-
-For chart axis scaling or threshold colouring, read the past-week bounds:
-
-```python
-mm = json.loads((pathlib.Path.home() / ".pricewiz/minmax_omie.data").read_text())
-y_min, y_max = mm["min"], mm["max"]   # guard against y_max - y_min == 0.0
 ```
 
 For per-supplier reference tariffs (UI selection, price computation):

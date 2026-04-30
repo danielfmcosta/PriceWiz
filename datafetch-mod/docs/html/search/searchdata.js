@@ -3,8 +3,8 @@ var indexSectionsWithContent =
   0: "012_abcdefghijlmnoprstuvw—",
   1: "p",
   2: "acpr",
-  3: "_bdlmrsvw",
-  4: "cdnopsv",
+  3: "_blmrvw",
+  4: "cdenopsv",
   5: "abcdfgprt—"
 };
 

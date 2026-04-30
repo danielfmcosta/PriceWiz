@@ -8,7 +8,6 @@ OMIE spot prices or ERSE tariff labels. This is the short version.
 ```
 ~/.pricewiz/erse.data         ERSE tariff matrix
 ~/.pricewiz/omie.data         OMIE rolling 7-day window keyed by day offset
-~/.pricewiz/minmax_omie.data  {"min": float, "max": float} over the past week
 ~/.pricewiz/comp.data         Per-supplier reference tariffs by cycle (EUR/kWh)
 ```
 
@@ -83,23 +82,6 @@ expected = {"-5", "-4", "-3", "-2", "-1", "0", "+1"}
 assert set(omie.keys()) == expected
 ```
 
-## minmax_omie.data
-
-For chart axis scaling, threshold colours, "the highest price this week
-was..." labels, etc.:
-
-```python
-mm = json.load(open("/home/you/.pricewiz/minmax_omie.data"))
-y_min = mm["min"]    # float, EUR/MWh
-y_max = mm["max"]    # float, EUR/MWh
-```
-
-Computed over the past 7 days (configurable via `minmax_window_days`),
-*excluding* today and tomorrow — so the range stays stable as today's
-prices move. If the past week's data wasn't available in the OMIE
-response (very rare), both values are `0.0`; guard against that if you
-divide by `(max - min)`.
-
 ## comp.data
 
 Per-supplier reference tariffs (EUR/kWh) across the cycle types. Five
@@ -172,7 +154,7 @@ price_later = omie[future_slot]
 | File | How often it's rewritten |
 |---|---|
 | `erse.data`, `comp.data` | Weekly (static-ish, regenerated cheaply) |
-| `omie.data`, `minmax_omie.data` | Every 30 minutes |
+| `omie.data` | Every 30 minutes |
 
 If you're polling, once per minute is plenty — the file won't change more
 often than that. The writer doesn't signal anything; `stat()` on the file

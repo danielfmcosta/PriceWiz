@@ -5,9 +5,7 @@
     "output_file": "erse.data"
   },
   "omie": {
-    "output_file": "omie.data",
-    "minmax_file": "minmax_omie.data",
-    "minmax_window_days": 7
+    "output_file": "omie.data"
   },
   "company": {
     "output_file": "comp.data"

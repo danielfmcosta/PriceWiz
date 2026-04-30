@@ -98,7 +98,6 @@ $(document).ready(function(){initNavTree('md_CONSUMER__GUIDE.html',''); initResi
 Where the data lives</h1>
 <div class="fragment"><div class="line">~/.pricewiz/erse.data         ERSE tariff matrix</div>
 <div class="line">~/.pricewiz/omie.data         OMIE rolling 7-day window keyed by day offset</div>
-<div class="line">~/.pricewiz/minmax_omie.data  {&quot;min&quot;: float, &quot;max&quot;: float} over the past week</div>
 <div class="line">~/.pricewiz/comp.data         Per-supplier reference tariffs by cycle (EUR/kWh)</div>
 </div><!-- fragment --><p>Files are written atomically. If the file exists, it's complete — never partial. You can read at any time without coordination.</p>
 <h1><a class="anchor" id="autotoc_md12"></a>
@@ -155,14 +154,6 @@ Checking if tomorrow is published</h2>
 <div class="fragment"><div class="line">expected = {<span class="stringliteral">&quot;-5&quot;</span>, <span class="stringliteral">&quot;-4&quot;</span>, <span class="stringliteral">&quot;-3&quot;</span>, <span class="stringliteral">&quot;-2&quot;</span>, <span class="stringliteral">&quot;-1&quot;</span>, <span class="stringliteral">&quot;0&quot;</span>, <span class="stringliteral">&quot;+1&quot;</span>}</div>
 <div class="line"><span class="keyword">assert</span> set(omie.keys()) == expected</div>
 </div><!-- fragment --><h1><a class="anchor" id="autotoc_md15"></a>
-minmax_omie.data</h1>
-<p>For chart axis scaling, threshold colours, "the highest price this week
-was..." labels, etc.:</p>
-<div class="fragment"><div class="line">mm = json.load(open(<span class="stringliteral">&quot;/home/you/.pricewiz/minmax_omie.data&quot;</span>))</div>
-<div class="line">y_min = mm[<span class="stringliteral">&quot;min&quot;</span>]    <span class="comment"># float, EUR/MWh</span></div>
-<div class="line">y_max = mm[<span class="stringliteral">&quot;max&quot;</span>]    <span class="comment"># float, EUR/MWh</span></div>
-</div><!-- fragment --><p>Computed over the past 7 days (configurable via <code>minmax_window_days</code>), <em>excluding</em> today and tomorrow — so the range stays stable as today's prices move. If the past week's data wasn't available in the OMIE response (very rare), both values are <code>0.0</code>; guard against that if you divide by <code>(max - min)</code>.</p>
-<h1><a class="anchor" id="autotoc_md16"></a>
 comp.data</h1>
 <p>Per-supplier reference tariffs (EUR/kWh) across the cycle types. Five suppliers, each with six cycle entries. Values are JSON strings — convert with <code>float()</code> on read.</p>
 <div class="fragment"><div class="line">comp = json.load(open(<span class="stringliteral">&quot;/home/you/.pricewiz/comp.data&quot;</span>))</div>
@@ -207,7 +198,7 @@ comp.data</h1>
 <td class="markdownTableBodyNone"><code>TRI-VALLEY</code>   </td><td class="markdownTableBodyNone"><code>V</code>   </td><td class="markdownTableBodyNone">Tri-hourly, vazio   </td></tr>
 </table>
 <p>The reference values aren't taken from public rate cards (Portuguese retail tariffs aren't published in machine-readable form) — they're plausible stand-ins. To update them, edit <code>COMPANY_BASE_RATES</code> and <code>CYCLE_RATIOS</code> in <code><a class="el" href="pricewiz__fetch_8py.html" title="PriceWiz Data Fetch block — populates ~/.pricewiz/ with the lookup tables the Calculation block memor...">pricewiz_fetch.py</a></code> and let the next run regenerate the file.</p>
-<h1><a class="anchor" id="autotoc_md17"></a>
+<h1><a class="anchor" id="autotoc_md16"></a>
 Slot index from a datetime</h1>
 <div class="fragment"><div class="line"><span class="keyword">def </span>slot_of(t):  <span class="comment"># t: datetime.time or datetime.datetime</span></div>
 <div class="line">    <span class="keywordflow">return</span> t.hour * 4 + t.minute // 15</div>
@@ -218,7 +209,7 @@ Slot index from a datetime</h1>
 <div class="line"><span class="comment"># future_slot may exceed 95 — it just keeps indexing into tomorrow&#39;s half.</span></div>
 <div class="line"><span class="comment"># If future_slot &gt;= 192, you&#39;ve gone past what this file covers.</span></div>
 <div class="line">price_later = omie[future_slot]</div>
-</div><!-- fragment --><h1><a class="anchor" id="autotoc_md18"></a>
+</div><!-- fragment --><h1><a class="anchor" id="autotoc_md17"></a>
 Refresh cadence</h1>
 <table class="markdownTable">
 <tr class="markdownTableHead">
@@ -226,10 +217,10 @@ Refresh cadence</h1>
 <tr class="markdownTableRowOdd">
 <td class="markdownTableBodyNone"><code>erse.data</code>, <code>comp.data</code>   </td><td class="markdownTableBodyNone">Weekly (static-ish, regenerated cheaply)    </td></tr>
 <tr class="markdownTableRowEven">
-<td class="markdownTableBodyNone"><code>omie.data</code>, <code>minmax_omie.data</code>   </td><td class="markdownTableBodyNone">Every 30 minutes   </td></tr>
+<td class="markdownTableBodyNone"><code>omie.data</code>   </td><td class="markdownTableBodyNone">Every 30 minutes   </td></tr>
 </table>
 <p>If you're polling, once per minute is plenty — the file won't change more often than that. The writer doesn't signal anything; <code>stat()</code> on the file if you need to detect updates.</p>
-<h1><a class="anchor" id="autotoc_md19"></a>
+<h1><a class="anchor" id="autotoc_md18"></a>
 Building the 24h forecast window (task W6-1H)</h1>
 <p>The 24h forecast bar-chart is built on the calculation-block side from the files above — no new fetch output is needed. <code>omie.data</code> already contains today and tomorrow side by side, which is enough for any 24h window regardless of what time of day you start looking.</p>
 <div class="fragment"><div class="line"><span class="keyword">import</span> json, datetime <span class="keyword">as</span> dt</div>
