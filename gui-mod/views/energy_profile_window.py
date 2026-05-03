@@ -475,15 +475,15 @@ class EnergyProfileWindow(QWidget):
             return value.replace(suffix_to_remove, "").strip()
 
         return {
-            "company": self.energy_supplier_dropdown.currentText(),
             "tariff_type": self.tariff_type_dropdown.currentText(),
             "tariff_period": self.tariff_period_dropdown.currentText(),
+            "supplier": self.energy_supplier_dropdown.currentText(),
             "contracted_power": self.contracted_power_dropdown.currentText(),
-            "local": self.postal_code_input.text().strip(),
-            "pv_capacity": get_value(self.pv_capacity_dropdown, self.pv_capacity_custom_input, " W"),
             "price1": self.price1_input.text().strip(),
             "price2": self.price2_input.text().strip(),
             "price3": self.price3_input.text().strip(),
+            "local": self.postal_code_input.text().strip(),
+            "pv": get_value(self.pv_capacity_dropdown, self.pv_capacity_custom_input, " W"),
         }
 
     def close_all_dropdowns(self) -> None:
