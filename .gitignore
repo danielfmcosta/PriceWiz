@@ -25,3 +25,6 @@ Thumbs.db
 # Logs
 *.log
 .data/
+
+# User data (Energy Profile)
+gui-mod/data/
