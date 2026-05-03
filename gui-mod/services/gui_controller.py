@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 from PySide6.QtCore import QObject
 
 from config import (
@@ -14,6 +17,8 @@ from views.main_window import MainWindow
 
 class GUIController(QObject):
     """Connects the GUI to data sources and user actions."""
+
+    ENERGY_PROFILE_PATH = Path(__file__).resolve().parents[1] / "data" / "user_energy_profile.json"
 
     def __init__(self, main_window: MainWindow) -> None:
         super().__init__()
@@ -37,6 +42,7 @@ class GUIController(QObject):
         self._connect_ui_signals()
         self._connect_socket_signals()
         self._initialize_data_source()
+        self._load_energy_profile_from_file()
 
     def _connect_ui_signals(self) -> None:
         self.price_window.prev_button.clicked.connect(self._handle_prev)
@@ -198,10 +204,43 @@ class GUIController(QObject):
         print("ENERGY PROFILE button clicked")
         self.main_window.stack.setCurrentWidget(self.energy_profile_window)
 
+    def _save_energy_profile_to_file(self, payload: dict) -> None:
+        try:
+            self.ENERGY_PROFILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+            with self.ENERGY_PROFILE_PATH.open("w", encoding="utf-8") as file:
+                json.dump(payload, file, indent=4, ensure_ascii=False)
+
+            print(f"Energy profile saved to: {self.ENERGY_PROFILE_PATH}")
+
+        except OSError as exc:
+            print(f"Failed to save energy profile: {exc}")
+
+
+    def _load_energy_profile_from_file(self) -> None:
+        if not self.ENERGY_PROFILE_PATH.exists():
+            return
+
+        try:
+            with self.ENERGY_PROFILE_PATH.open("r", encoding="utf-8") as file:
+                payload = json.load(file)
+
+            if not isinstance(payload, dict):
+                print("Saved energy profile is invalid.")
+                return
+
+            self.energy_profile_window.load_energy_profile_payload(payload)
+            print(f"Energy profile loaded from: {self.ENERGY_PROFILE_PATH}")
+
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"Failed to load energy profile: {exc}")
+
     def _handle_energy_profile_submit(self) -> None:
         print("ENERGY PROFILE SUBMIT clicked")
 
         payload = self.energy_profile_window.get_energy_profile_payload()
+
+        self._save_energy_profile_to_file(payload)
 
         print("Sending payload:", payload)
 

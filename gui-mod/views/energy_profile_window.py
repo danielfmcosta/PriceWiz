@@ -143,6 +143,13 @@ class TouchDropdown(QWidget):
 
     def currentText(self) -> str:
         return self.button.text()
+    
+    def setCurrentText(self, text: str) -> None:
+        if text in self.items:
+            self.current_index = self.items.index(text)
+            self.button.setText(text)
+            self.list_widget.setCurrentRow(self.current_index)
+            self.currentTextChanged.emit(text)
 
     def close_popup(self) -> None:
         self.popup.hide()
@@ -464,6 +471,32 @@ class EnergyProfileWindow(QWidget):
             """
         )
         return input_box
+
+    def load_energy_profile_payload(self, payload: dict) -> None:
+        self.tariff_type_dropdown.setCurrentText(payload.get("tariff_type", "Fixed"))
+        self.tariff_period_dropdown.setCurrentText(payload.get("tariff_period", "Simple"))
+        self.energy_supplier_dropdown.setCurrentText(payload.get("supplier", self.ENERGY_SUPPLIERS[0]))
+        self.contracted_power_dropdown.setCurrentText(payload.get("contracted_power", self.CONTRACTED_POWER_OPTIONS[0]))
+
+        pv_value = payload.get("pv", "")
+        pv_value_with_unit = f"{pv_value} W" if pv_value and not str(pv_value).endswith("W") else str(pv_value)
+
+        if pv_value_with_unit in self.PV_CAPACITY_OPTIONS:
+            self.pv_capacity_dropdown.setCurrentText(pv_value_with_unit)
+            self.pv_capacity_custom_input.clear()
+            self.pv_capacity_custom_input.hide()
+        elif pv_value:
+            self.pv_capacity_dropdown.setCurrentText("Custom")
+            self.pv_capacity_custom_input.setText(str(pv_value))
+            self.pv_capacity_custom_input.show()
+
+        self.postal_code_input.setText(payload.get("local", ""))
+
+        self.price1_input.setText(payload.get("price1", ""))
+        self.price2_input.setText(payload.get("price2", ""))
+        self.price3_input.setText(payload.get("price3", ""))
+
+        self._update_price_fields_visibility()
 
     def get_energy_profile_payload(self) -> dict:
         def get_value(dropdown, custom_input, suffix_to_remove=""):
