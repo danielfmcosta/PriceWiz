@@ -4,6 +4,7 @@ from PySide6.QtWidgets import (
     QWidget,
     QVBoxLayout,
     QHBoxLayout,
+    QGridLayout,
     QLabel,
     QPushButton,
     QFrame,
@@ -142,14 +143,12 @@ class TouchDropdown(QWidget):
 
     def currentText(self) -> str:
         return self.button.text()
-    
+
     def close_popup(self) -> None:
         self.popup.hide()
 
 
 class EnergyProfileWindow(QWidget):
-    SECTION_TITLE_FONT_SIZE = 18
-
     CONTRACTED_POWER_OPTIONS = [
         "1.15 kVA", "2.30 kVA", "3.45 kVA", "4.60 kVA", "5.75 kVA",
         "6.90 kVA", "10.35 kVA", "13.80 kVA", "17.25 kVA",
@@ -174,10 +173,6 @@ class EnergyProfileWindow(QWidget):
     PV_CAPACITY_OPTIONS = [
         "500 W", "1000 W", "1500 W", "2000 W", "3000 W",
         "4000 W", "5000 W", "6000 W", "Custom",
-    ]
-
-    PV_EFFICIENCY_OPTIONS = [
-        "70%", "75%", "80%", "85%", "90%", "95%", "Custom",
     ]
 
     def __init__(self, system_actions: SystemActions) -> None:
@@ -206,15 +201,7 @@ class EnergyProfileWindow(QWidget):
         main_layout.addWidget(title)
 
         main_layout.addSpacing(8)
-
-        content_layout = QHBoxLayout()
-        content_layout.setSpacing(18)
-
-        content_layout.addWidget(self._create_tariff_section(), 1)
-        content_layout.addWidget(self._create_pv_section(), 1)
-
-        main_layout.addLayout(content_layout)
-        main_layout.addStretch()
+        main_layout.addWidget(self._create_profile_section(), 1)
 
         buttons_layout = QHBoxLayout()
         buttons_layout.setSpacing(18)
@@ -232,6 +219,8 @@ class EnergyProfileWindow(QWidget):
 
         main_layout.addLayout(buttons_layout)
 
+        self._update_price_fields_visibility()
+
     def _build_top_bar(self) -> QHBoxLayout:
         layout = QHBoxLayout()
         layout.setContentsMargins(0, 0, 0, 0)
@@ -246,66 +235,107 @@ class EnergyProfileWindow(QWidget):
 
         return layout
 
-    def _create_tariff_section(self) -> QFrame:
+    def _create_profile_section(self) -> QFrame:
         frame = self._create_base_section_frame()
+        frame.setMinimumHeight(290)
 
         layout = QVBoxLayout()
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(6)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(8)
         frame.setLayout(layout)
 
-        layout.addWidget(self._create_section_title("Energy Tariff"))
+        self.main_grid = QGridLayout()
+        self.main_grid.setContentsMargins(0, 0, 0, 0)
+        self.main_grid.setHorizontalSpacing(18)
+        self.main_grid.setVerticalSpacing(8)
 
         self.tariff_type_dropdown = self._create_dropdown(self.TARIFF_TYPE_OPTIONS, max_visible=2)
         self.tariff_period_dropdown = self._create_dropdown(self.TARIFF_PERIOD_OPTIONS, max_visible=4)
-        self.contracted_power_dropdown = self._create_dropdown(self.CONTRACTED_POWER_OPTIONS, max_visible=4)
         self.energy_supplier_dropdown = self._create_dropdown(sorted(self.ENERGY_SUPPLIERS), max_visible=4)
-
-        self._add_form_row(layout, "Tariff type", self.tariff_type_dropdown)
-        self._add_form_row(layout, "Tariff period", self.tariff_period_dropdown)
-        self._add_form_row(layout, "Contracted power", self.contracted_power_dropdown)
-        self._add_form_row(layout, "Supplier", self.energy_supplier_dropdown)
-
-        layout.addStretch()
-        return frame
-
-    def _create_pv_section(self) -> QFrame:
-        frame = self._create_base_section_frame()
-
-        layout = QVBoxLayout()
-        layout.setContentsMargins(18, 12, 18, 12)
-        layout.setSpacing(6)
-        frame.setLayout(layout)
-
-        layout.addWidget(self._create_section_title("PV Production"))
+        self.contracted_power_dropdown = self._create_dropdown(self.CONTRACTED_POWER_OPTIONS, max_visible=4)
 
         self.pv_capacity_dropdown = self._create_dropdown(self.PV_CAPACITY_OPTIONS, max_visible=4)
         self.pv_capacity_custom_input = self._create_text_input("Custom capacity (W)")
         self.pv_capacity_custom_input.hide()
 
-        self.pv_efficiency_dropdown = self._create_dropdown(self.PV_EFFICIENCY_OPTIONS, max_visible=4)
-        self.pv_efficiency_custom_input = self._create_text_input("Custom efficiency (%)")
-        self.pv_efficiency_custom_input.hide()
-
         self.postal_code_input = self._create_text_input("Postal code")
 
+        self.price1_label, self.price1_input = self._create_form_item(
+            "Energy price",
+            self._create_text_input("€/kWh"),
+        )
+        self.price2_label, self.price2_input = self._create_form_item(
+            "Off-peak price",
+            self._create_text_input("€/kWh"),
+        )
+        self.price3_label, self.price3_input = self._create_form_item(
+            "Peak price",
+            self._create_text_input("€/kWh"),
+        )
+
+        self.price1_container = self._create_existing_form_container(self.price1_label, self.price1_input)
+        self.price2_container = self._create_existing_form_container(self.price2_label, self.price2_input)
+        self.price3_container = self._create_existing_form_container(self.price3_label, self.price3_input)
+
+        self.tri_prices_row = QWidget()
+        self.tri_prices_row.setStyleSheet("background: transparent; border: none;")
+
+        self.tri_prices_layout = QGridLayout()
+        self.tri_prices_layout.setContentsMargins(0, 0, 0, 0)
+        self.tri_prices_layout.setHorizontalSpacing(18)
+        self.tri_prices_layout.setVerticalSpacing(0)
+        self.tri_prices_row.setLayout(self.tri_prices_layout)
+        self.tri_prices_row.hide()
+
+        self._add_grid_form_item(self.main_grid, 0, 0, "Tariff type", self.tariff_type_dropdown)
+        self._add_grid_form_item(self.main_grid, 0, 1, "Tariff period", self.tariff_period_dropdown)
+
+        self._add_grid_form_item(self.main_grid, 1, 0, "Supplier", self.energy_supplier_dropdown)
+        self._add_grid_form_item(self.main_grid, 1, 1, "Contracted power", self.contracted_power_dropdown)
+
+        self.main_grid.addWidget(self.tri_prices_row, 2, 0, 1, 2, alignment=Qt.AlignTop)
+
+        self.pv_capacity_container = self._create_pv_capacity_container()
+        self.main_grid.addWidget(self.pv_capacity_container, 3, 0, alignment=Qt.AlignTop)
+
+        self._add_grid_form_item(self.main_grid, 3, 1, "Postal code", self.postal_code_input)
+
+        self.main_grid.setColumnStretch(0, 1)
+        self.main_grid.setColumnStretch(1, 1)
+
+        layout.addLayout(self.main_grid)
+        layout.addStretch()
+
+        self.tariff_type_dropdown.currentTextChanged.connect(
+            lambda _: self._update_price_fields_visibility()
+        )
+        self.tariff_period_dropdown.currentTextChanged.connect(
+            lambda _: self._update_price_fields_visibility()
+        )
         self.pv_capacity_dropdown.currentTextChanged.connect(
             lambda text: self.pv_capacity_custom_input.setVisible(text == "Custom")
         )
-        self.pv_efficiency_dropdown.currentTextChanged.connect(
-            lambda text: self.pv_efficiency_custom_input.setVisible(text == "Custom")
-        )
 
-        self._add_form_row(layout, "Installed capacity", self.pv_capacity_dropdown)
+        return frame
+
+    def _create_pv_capacity_container(self) -> QWidget:
+        label = QLabel("PV installed capacity")
+        label.setStyleSheet("color: #cfcfcf; background: transparent; border: none;")
+        label.setFont(QFont("Arial", 12, QFont.Bold))
+
+        container = QWidget()
+        container.setStyleSheet("background: transparent; border: none;")
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        container.setLayout(layout)
+
+        layout.addWidget(label)
+        layout.addWidget(self.pv_capacity_dropdown)
         layout.addWidget(self.pv_capacity_custom_input)
 
-        self._add_form_row(layout, "System efficiency", self.pv_efficiency_dropdown)
-        layout.addWidget(self.pv_efficiency_custom_input)
-
-        self._add_form_row(layout, "Postal code", self.postal_code_input)
-
-        layout.addStretch()
-        return frame
+        return container
 
     def _create_base_section_frame(self) -> QFrame:
         frame = QFrame()
@@ -319,20 +349,97 @@ class EnergyProfileWindow(QWidget):
         )
         return frame
 
-    def _create_section_title(self, text: str) -> QLabel:
-        title_label = QLabel(text)
-        title_label.setAlignment(Qt.AlignCenter)
-        title_label.setStyleSheet("color: white; background: transparent; border: none;")
-        title_label.setFont(QFont("Arial", self.SECTION_TITLE_FONT_SIZE, QFont.Bold))
-        return title_label
+    def _add_grid_form_item(
+        self,
+        grid: QGridLayout,
+        row: int,
+        column: int,
+        label_text: str,
+        widget: QWidget,
+    ) -> None:
+        label, input_widget = self._create_form_item(label_text, widget)
+        container = self._create_existing_form_container(label, input_widget)
+        grid.addWidget(container, row, column, alignment=Qt.AlignTop)
 
-    def _add_form_row(self, layout: QVBoxLayout, label_text: str, widget: QWidget) -> None:
+    def _create_form_item(self, label_text: str, widget: QWidget) -> tuple[QLabel, QWidget]:
         label = QLabel(label_text)
         label.setStyleSheet("color: #cfcfcf; background: transparent; border: none;")
         label.setFont(QFont("Arial", 12, QFont.Bold))
+        return label, widget
+
+    def _create_existing_form_container(self, label: QLabel, widget: QWidget) -> QWidget:
+        container = QWidget()
+        container.setStyleSheet("background: transparent; border: none;")
+
+        layout = QVBoxLayout()
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        container.setLayout(layout)
 
         layout.addWidget(label)
         layout.addWidget(widget)
+
+        return container
+
+    def _remove_price_fields_from_layouts(self) -> None:
+        self.main_grid.removeWidget(self.price1_container)
+        self.main_grid.removeWidget(self.price2_container)
+        self.main_grid.removeWidget(self.price3_container)
+
+        self.tri_prices_layout.removeWidget(self.price1_container)
+        self.tri_prices_layout.removeWidget(self.price2_container)
+        self.tri_prices_layout.removeWidget(self.price3_container)
+
+        self.price1_container.hide()
+        self.price2_container.hide()
+        self.price3_container.hide()
+        self.tri_prices_row.hide()
+
+    def _update_price_fields_visibility(self) -> None:
+        is_fixed = self.tariff_type_dropdown.currentText() == "Fixed"
+        tariff_period = self.tariff_period_dropdown.currentText()
+
+        is_bi_hourly = "Bi-hourly" in tariff_period
+        is_tri_hourly = "Tri-hourly" in tariff_period
+
+        self._remove_price_fields_from_layouts()
+
+        if not is_fixed:
+            return
+
+        if tariff_period == "Simple":
+            self.price1_label.setText("Energy price")
+
+            self.main_grid.addWidget(self.price1_container, 2, 0, alignment=Qt.AlignTop)
+            self.price1_container.show()
+
+        elif is_bi_hourly:
+            self.price1_label.setText("Off-peak price")
+            self.price2_label.setText("Non-off-peak price")
+
+            self.main_grid.addWidget(self.price1_container, 2, 0, alignment=Qt.AlignTop)
+            self.main_grid.addWidget(self.price2_container, 2, 1, alignment=Qt.AlignTop)
+
+            self.price1_container.show()
+            self.price2_container.show()
+
+        elif is_tri_hourly:
+            self.price1_label.setText("Off-peak price")
+            self.price2_label.setText("Mid-peak price")
+            self.price3_label.setText("Peak price")
+
+            self.tri_prices_layout.addWidget(self.price1_container, 0, 0)
+            self.tri_prices_layout.addWidget(self.price2_container, 0, 1)
+            self.tri_prices_layout.addWidget(self.price3_container, 0, 2)
+
+            self.tri_prices_layout.setColumnStretch(0, 1)
+            self.tri_prices_layout.setColumnStretch(1, 1)
+            self.tri_prices_layout.setColumnStretch(2, 1)
+
+            self.price1_container.show()
+            self.price2_container.show()
+            self.price3_container.show()
+            self.tri_prices_row.show()
 
     def _create_dropdown(self, items: list[str], max_visible: int = 4) -> TouchDropdown:
         return TouchDropdown(items, max_visible_items=max_visible)
@@ -374,9 +481,11 @@ class EnergyProfileWindow(QWidget):
             "contracted_power": self.contracted_power_dropdown.currentText(),
             "local": self.postal_code_input.text().strip(),
             "pv_capacity": get_value(self.pv_capacity_dropdown, self.pv_capacity_custom_input, " W"),
-            "pv_efficiency": get_value(self.pv_efficiency_dropdown, self.pv_efficiency_custom_input, "%"),
+            "price1": self.price1_input.text().strip(),
+            "price2": self.price2_input.text().strip(),
+            "price3": self.price3_input.text().strip(),
         }
-    
+
     def close_all_dropdowns(self) -> None:
         dropdowns = [
             self.tariff_type_dropdown,
@@ -384,7 +493,6 @@ class EnergyProfileWindow(QWidget):
             self.contracted_power_dropdown,
             self.energy_supplier_dropdown,
             self.pv_capacity_dropdown,
-            self.pv_efficiency_dropdown,
         ]
 
         for dropdown in dropdowns:
