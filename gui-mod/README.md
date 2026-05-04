@@ -140,10 +140,9 @@ Time axis adapts to selected range:
 ## Installation
 
 ```bash
-python -m venv venv
-source venv/bin/activate        # Linux/macOS
-venv\Scripts\activate           # Windows
-
+sudo apt install python3-venv
+python3 -m venv .venv
+source .venv/bin/activate 
 pip install -r requirements.txt
 ```
 
@@ -152,7 +151,7 @@ pip install -r requirements.txt
 ## Run
 
 ```bash
-python main.py
+python3 pricewiz_gui.py
 ```
 
 ---
