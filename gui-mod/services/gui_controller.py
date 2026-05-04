@@ -6,9 +6,9 @@ from pathlib import Path
 from PySide6.QtCore import QObject
 
 from config import (
-    SOCKET_PATH,
-    SOCKET_TIMEOUT_SECONDS,
-    USE_MOCK_DATA_IF_SOCKET_FAILS,
+        SOCKET_PATH,
+        SOCKET_TIMEOUT_SECONDS,
+        USE_MOCK_DATA_IF_SOCKET_FAILS,
 )
 from models.payload import PriceWindowPayload
 from services.socket_client import SocketClient
@@ -16,240 +16,323 @@ from views.main_window import MainWindow
 
 
 class GUIController(QObject):
-    """Connects the GUI to data sources and user actions."""
+        """Connects the GUI to data sources and user actions."""
 
-    ENERGY_PROFILE_PATH = Path(__file__).resolve().parents[1] / "data" / "user_energy_profile.json"
-
-    def __init__(self, main_window: MainWindow) -> None:
-        super().__init__()
-
-        self.main_window = main_window
-        self.price_window = main_window.price_window
-        self.time_series_window = main_window.time_series_window
-        self.settings_window = main_window.settings_window
-        self.brightness_window = main_window.brightness_window
-        self.wifi_window = main_window.wifi_window
-        self.energy_profile_window = main_window.energy_profile_window
-
-        self.current_payload: PriceWindowPayload | None = None
-        self.current_forecast_range = "24h"
-
-        self.socket_client = SocketClient(
-            socket_path=SOCKET_PATH,
-            timeout_seconds=SOCKET_TIMEOUT_SECONDS,
+        ENERGY_PROFILE_PATH = (
+                Path(__file__).resolve().parents[1]
+                / "data"
+                / "user_energy_profile.json"
         )
 
-        self._connect_ui_signals()
-        self._connect_socket_signals()
-        self._initialize_data_source()
-        self._load_energy_profile_from_file()
+        def __init__(self, main_window: MainWindow) -> None:
+                super().__init__()
 
-    def _connect_ui_signals(self) -> None:
-        self.price_window.prev_button.clicked.connect(self._handle_prev)
-        self.price_window.next_button.clicked.connect(self._handle_next)
-        self.price_window.settings_button.clicked.connect(self._handle_settings)
+                self.main_window = main_window
+                self.price_window = main_window.price_window
+                self.time_series_window = main_window.time_series_window
+                self.settings_window = main_window.settings_window
+                self.brightness_window = main_window.brightness_window
+                self.wifi_window = main_window.wifi_window
+                self.energy_profile_window = main_window.energy_profile_window
 
-        self.time_series_window.prev_button.clicked.connect(self._handle_back_to_price)
-        self.time_series_window.next_button.clicked.connect(self._handle_forecast_next)
-        self.time_series_window.range_dropdown.currentTextChanged.connect(
-            self._handle_forecast_range_changed
-        )
+                self.current_payload: PriceWindowPayload | None = None
+                self.current_forecast_range = "24h"
 
-        self.settings_window.back_button.clicked.connect(self._handle_back_to_price)
-        self.settings_window.display_button.clicked.connect(self._handle_brightness)
-        self.settings_window.wifi_button.clicked.connect(self._handle_wifi)
+                self.socket_client = SocketClient(
+                        socket_path=SOCKET_PATH,
+                        timeout_seconds=SOCKET_TIMEOUT_SECONDS,
+                )
 
-        self.brightness_window.back_button.clicked.connect(self._handle_back_to_settings)
+                self._connect_ui_signals()
+                self._connect_socket_signals()
+                self._initialize_data_source()
+                self._load_energy_profile_from_file()
 
-        self.wifi_window.back_button.clicked.connect(self._handle_back_to_settings)
-        self.wifi_window.refresh_button.clicked.connect(self._handle_wifi_refresh)
+        def _connect_ui_signals(self) -> None:
+                self.price_window.prev_button.clicked.connect(self._handle_prev)
+                self.price_window.next_button.clicked.connect(self._handle_next)
+                self.price_window.settings_button.clicked.connect(
+                        self._handle_settings
+                )
 
-        self.settings_window.energy_profile_button.clicked.connect(self._handle_energy_profile)
-        self.energy_profile_window.back_button.clicked.connect(self._handle_back_to_settings)
-        self.energy_profile_window.submit_button.clicked.connect(self._handle_energy_profile_submit)
+                self.time_series_window.prev_button.clicked.connect(
+                        self._handle_back_to_price
+                )
+                self.time_series_window.next_button.clicked.connect(
+                        self._handle_forecast_next
+                )
+                self.time_series_window.range_dropdown.currentTextChanged.connect(
+                        self._handle_forecast_range_changed
+                )
 
-    def _connect_socket_signals(self) -> None:
-        self.socket_client.error_occurred.connect(self._handle_socket_error)
-        self.socket_client.payload_received.connect(self._handle_socket_payload)
+                self.settings_window.back_button.clicked.connect(
+                        self._handle_back_to_price
+                )
+                self.settings_window.display_button.clicked.connect(
+                        self._handle_brightness
+                )
+                self.settings_window.wifi_button.clicked.connect(
+                        self._handle_wifi
+                )
 
-    def _initialize_data_source(self) -> None:
-        success = self._request_backend_payload()
+                self.brightness_window.back_button.clicked.connect(
+                        self._handle_back_to_settings
+                )
 
-        if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
-            self.load_mock_payload()
+                self.wifi_window.back_button.clicked.connect(
+                        self._handle_back_to_settings
+                )
+                self.wifi_window.refresh_button.clicked.connect(
+                        self._handle_wifi_refresh
+                )
 
-    def _request_backend_payload(
-        self,
-        request: dict | None = None,
-        use_mock_on_fail: bool = False,
-    ) -> bool:
-        success = self.socket_client.request_payload(request)
+                self.settings_window.energy_profile_button.clicked.connect(
+                        self._handle_energy_profile
+                )
+                self.energy_profile_window.back_button.clicked.connect(
+                        self._handle_back_to_settings
+                )
+                self.energy_profile_window.submit_button.clicked.connect(
+                        self._handle_energy_profile_submit
+                )
 
-        if not success and use_mock_on_fail and USE_MOCK_DATA_IF_SOCKET_FAILS:
-            self.load_mock_payload()
+        def _connect_socket_signals(self) -> None:
+                self.socket_client.error_occurred.connect(
+                        self._handle_socket_error
+                )
+                self.socket_client.payload_received.connect(
+                        self._handle_socket_payload
+                )
 
-        return success
+        def _initialize_data_source(self) -> None:
+                success = self._request_backend_payload()
 
-    def load_mock_payload(self) -> None:
-        payload = PriceWindowPayload.mock()
-        self.apply_payload(payload)
+                if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
+                        self.load_mock_payload()
 
-    def apply_payload(self, payload: PriceWindowPayload) -> None:
-        self.current_payload = payload
+        def _request_backend_payload(
+                self,
+                request: dict | None = None,
+                use_mock_on_fail: bool = False,
+        ) -> bool:
+                success = self.socket_client.request_payload(request)
 
-        self.price_window.update_price_window(
-            current_omie_price=payload.current_price_text,
-            current_erse_color=payload.circle_color_name,
-            upcoming_sub_label=payload.next_label_text,
-        )
+                if (
+                        not success
+                        and use_mock_on_fail
+                        and USE_MOCK_DATA_IF_SOCKET_FAILS
+                ):
+                        self.load_mock_payload()
 
-        self._update_time_series_window()
+                return success
 
-    def _update_time_series_window(self) -> None:
-        if self.current_payload is None:
-            return
+        def load_mock_payload(self) -> None:
+                payload = PriceWindowPayload.mock()
+                self.apply_payload(payload)
 
-        range_map = {
-            "6h": self.current_payload.barchart6,
-            "12h": self.current_payload.barchart12,
-            "18h": self.current_payload.barchart18,
-            "24h": self.current_payload.barchart24,
-        }
+        def apply_payload(self, payload: PriceWindowPayload) -> None:
+                self.current_payload = payload
 
-        bars = range_map.get(
-            self.current_forecast_range,
-            self.current_payload.barchart24,
-        )
+                self.price_window.update_price_window(
+                        current_omie_price=payload.current_price_text,
+                        current_erse_color=payload.circle_color_name,
+                        upcoming_sub_label=payload.next_label_text,
+                )
 
-        self.time_series_window.update_chart(
-            bars=bars,
-            range_text=self.current_forecast_range,
-        )
+                self._update_time_series_window()
 
-        if self.time_series_window.range_dropdown.currentText() != self.current_forecast_range:
-            self.time_series_window.range_dropdown.setCurrentText(self.current_forecast_range)
+        def _update_time_series_window(self) -> None:
+                if self.current_payload is None:
+                        return
 
-    def _handle_socket_error(self, message: str) -> None:
-        print(f"Socket error: {message}")
+                range_map = {
+                        "6h": self.current_payload.barchart6,
+                        "12h": self.current_payload.barchart12,
+                        "18h": self.current_payload.barchart18,
+                        "24h": self.current_payload.barchart24,
+                }
 
-    def _handle_socket_payload(self, raw_payload: dict) -> None:
-        try:
-            payload = PriceWindowPayload.from_dict(raw_payload)
-            self.apply_payload(payload)
-        except (TypeError, ValueError) as exc:
-            print(f"Invalid payload received: {exc}")
+                bars = range_map.get(
+                        self.current_forecast_range,
+                        self.current_payload.barchart24,
+                )
 
-    def _handle_prev(self) -> None:
-        print("PREV button clicked")
+                self.time_series_window.update_chart(
+                        bars=bars,
+                        range_text=self.current_forecast_range,
+                )
 
-        self._request_backend_payload(
-            {
-                "window": "price_window",
-                "action": "prev",
-            }
-        )
+                if (
+                        self.time_series_window.range_dropdown.currentText()
+                        != self.current_forecast_range
+                ):
+                        self.time_series_window.range_dropdown.setCurrentText(
+                                self.current_forecast_range
+                        )
 
-    def _handle_next(self) -> None:
-        print("NEXT button clicked")
+        def _handle_socket_error(self, message: str) -> None:
+                print(f"Socket error: {message}")
 
-        self.main_window.stack.setCurrentWidget(self.time_series_window)
+        def _handle_socket_payload(self, raw_payload: dict) -> None:
+                try:
+                        payload = PriceWindowPayload.from_dict(raw_payload)
+                        self.apply_payload(payload)
+                except (TypeError, ValueError) as exc:
+                        print(f"Invalid payload received: {exc}")
 
-        self._request_backend_payload(
-            {
-                "window": "price_window",
-                "action": "next",
-            }
-        )
+        def _handle_prev(self) -> None:
+                print("PREV button clicked")
 
-    def _handle_forecast_next(self) -> None:
-        print("FORECAST NEXT button clicked")
+                self._request_backend_payload(
+                        {
+                                "window": "price_window",
+                                "action": "prev",
+                        }
+                )
 
-    def _handle_forecast_range_changed(self, selected_range: str) -> None:
-        self.current_forecast_range = selected_range
-        self._update_time_series_window()
+        def _handle_next(self) -> None:
+                print("NEXT button clicked")
 
-    def _handle_settings(self) -> None:
-        print("SETTINGS button clicked")
-        self.main_window.stack.setCurrentWidget(self.settings_window)
+                self.main_window.stack.setCurrentWidget(
+                        self.time_series_window
+                )
 
-        self._request_backend_payload(
-            {
-                "window": "price_window",
-                "action": "settings",
-            }
-        )
+                self._request_backend_payload(
+                        {
+                                "window": "price_window",
+                                "action": "next",
+                        }
+                )
 
-    def _handle_back_to_price(self) -> None:
-        print("BACK TO PRICE clicked")
-        self.main_window.stack.setCurrentWidget(self.price_window)
+        def _handle_forecast_next(self) -> None:
+                print("FORECAST NEXT button clicked")
 
-    def _handle_brightness(self) -> None:
-        print("BRIGHTNESS button clicked")
-        self.main_window.stack.setCurrentWidget(self.brightness_window)
+        def _handle_forecast_range_changed(
+                self,
+                selected_range: str,
+        ) -> None:
+                self.current_forecast_range = selected_range
+                self._update_time_series_window()
 
-    def _handle_wifi(self) -> None:
-        print("WIFI button clicked")
-        self.wifi_window.refresh_wifi_status()
-        self.main_window.stack.setCurrentWidget(self.wifi_window)
+        def _handle_settings(self) -> None:
+                print("SETTINGS button clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.settings_window
+                )
 
-    def _handle_wifi_refresh(self) -> None:
-        print("WIFI REFRESH clicked")
-        self.wifi_window.refresh_wifi_status()
+                self._request_backend_payload(
+                        {
+                                "window": "price_window",
+                                "action": "settings",
+                        }
+                )
 
-    def _handle_back_to_settings(self) -> None:
-        print("BACK TO SETTINGS clicked")
-        self.main_window.stack.setCurrentWidget(self.settings_window)
-    
-    def _handle_energy_profile(self) -> None:
-        print("ENERGY PROFILE button clicked")
-        self.main_window.stack.setCurrentWidget(self.energy_profile_window)
+        def _handle_back_to_price(self) -> None:
+                print("BACK TO PRICE clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.price_window
+                )
 
-    def _save_energy_profile_to_file(self, payload: dict) -> None:
-        try:
-            self.ENERGY_PROFILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        def _handle_brightness(self) -> None:
+                print("BRIGHTNESS button clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.brightness_window
+                )
 
-            with self.ENERGY_PROFILE_PATH.open("w", encoding="utf-8") as file:
-                json.dump(payload, file, indent=4, ensure_ascii=False)
+        def _handle_wifi(self) -> None:
+                print("WIFI button clicked")
+                self.wifi_window.refresh_wifi_status()
+                self.main_window.stack.setCurrentWidget(self.wifi_window)
 
-            print(f"Energy profile saved to: {self.ENERGY_PROFILE_PATH}")
+        def _handle_wifi_refresh(self) -> None:
+                print("WIFI REFRESH clicked")
+                self.wifi_window.refresh_wifi_status()
 
-        except OSError as exc:
-            print(f"Failed to save energy profile: {exc}")
+        def _handle_back_to_settings(self) -> None:
+                print("BACK TO SETTINGS clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.settings_window
+                )
 
+        def _handle_energy_profile(self) -> None:
+                print("ENERGY PROFILE button clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.energy_profile_window
+                )
 
-    def _load_energy_profile_from_file(self) -> None:
-        if not self.ENERGY_PROFILE_PATH.exists():
-            return
+        def _save_energy_profile_to_file(self, payload: dict) -> None:
+                try:
+                        self.ENERGY_PROFILE_PATH.parent.mkdir(
+                                parents=True,
+                                exist_ok=True,
+                        )
 
-        try:
-            with self.ENERGY_PROFILE_PATH.open("r", encoding="utf-8") as file:
-                payload = json.load(file)
+                        with self.ENERGY_PROFILE_PATH.open(
+                                "w",
+                                encoding="utf-8",
+                        ) as file:
+                                json.dump(
+                                        payload,
+                                        file,
+                                        indent=4,
+                                        ensure_ascii=False,
+                                )
 
-            if not isinstance(payload, dict):
-                print("Saved energy profile is invalid.")
-                return
+                        print(
+                                f"Energy profile saved to: "
+                                f"{self.ENERGY_PROFILE_PATH}"
+                        )
 
-            self.energy_profile_window.load_energy_profile_payload(payload)
-            print(f"Energy profile loaded from: {self.ENERGY_PROFILE_PATH}")
+                except OSError as exc:
+                        print(f"Failed to save energy profile: {exc}")
 
-        except (OSError, json.JSONDecodeError) as exc:
-            print(f"Failed to load energy profile: {exc}")
+        def _load_energy_profile_from_file(self) -> None:
+                if not self.ENERGY_PROFILE_PATH.exists():
+                        return
 
-    def _handle_energy_profile_submit(self) -> None:
-        print("ENERGY PROFILE SUBMIT clicked")
+                try:
+                        with self.ENERGY_PROFILE_PATH.open(
+                                "r",
+                                encoding="utf-8",
+                        ) as file:
+                                payload = json.load(file)
 
-        payload = self.energy_profile_window.get_energy_profile_payload()
+                        if not isinstance(payload, dict):
+                                print("Saved energy profile is invalid.")
+                                return
 
-        self._save_energy_profile_to_file(payload)
+                        self.energy_profile_window.load_energy_profile_payload(
+                                payload
+                        )
 
-        print("Sending payload:", payload)
+                        print(
+                                f"Energy profile loaded from: "
+                                f"{self.ENERGY_PROFILE_PATH}"
+                        )
 
-        success = self._request_backend_payload(payload)
+                except (OSError, json.JSONDecodeError) as exc:
+                        print(f"Failed to load energy profile: {exc}")
 
-        if not success:
-            print("Failed to send payload to calc-mod")
+        def _handle_energy_profile_submit(self) -> None:
+                print("ENERGY PROFILE SUBMIT clicked")
 
-        self.main_window.stack.setCurrentWidget(self.settings_window)
+                payload = (
+                        self.energy_profile_window
+                        .get_energy_profile_payload()
+                )
 
-    def shutdown(self) -> None:
-        pass
+                self._save_energy_profile_to_file(payload)
+
+                print("Sending payload:", payload)
+
+                success = self._request_backend_payload(payload)
+
+                if not success:
+                        print("Failed to send payload to calc-mod")
+
+                self.main_window.stack.setCurrentWidget(
+                        self.settings_window
+                )
+
+        def shutdown(self) -> None:
+                pass

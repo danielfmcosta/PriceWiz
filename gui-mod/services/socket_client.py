@@ -9,113 +9,134 @@ from PySide6.QtCore import QObject, Signal
 
 
 class SocketClient(QObject):
-    """UNIX socket client for GUI <-> Calculation communication.
+        """UNIX socket client for GUI <-> Calculation communication.
 
-    Request-response model:
-    - open socket
-    - send one request
-    - read one newline-delimited JSON response
-    - close socket
-    """
+        Request-response model:
+        - open socket
+        - send one request
+        - read one newline-delimited JSON response
+        - close socket
+        """
 
-    payload_received = Signal(dict)
-    error_occurred = Signal(str)
+        payload_received = Signal(dict)
+        error_occurred = Signal(str)
 
-    def __init__(
-        self,
-        socket_path: str,
-        timeout_seconds: float = 2.0,
-    ) -> None:
-        super().__init__()
-        self.socket_path = str(Path(socket_path).expanduser())
-        self.timeout_seconds = timeout_seconds
+        def __init__(
+                self,
+                socket_path: str,
+                timeout_seconds: float = 2.0,
+        ) -> None:
+                super().__init__()
+                self.socket_path = str(Path(socket_path).expanduser())
+                self.timeout_seconds = timeout_seconds
 
-    def request_payload(self, request: dict[str, Any] | None = None) -> bool:
-        """Perform one complete request-response exchange with the backend."""
-        if request is None:
-            request = self.default_price_window_request()
+        def request_payload(
+                self,
+                request: dict[str, Any] | None = None,
+        ) -> bool:
+                """Perform one complete request-response exchange with the backend."""
+                if request is None:
+                        request = self.default_price_window_request()
 
-        encoded = (json.dumps(request) + "\n").encode("utf-8")
+                encoded = (
+                        json.dumps(request) + "\n"
+                ).encode("utf-8")
 
-        try:
-            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            client.settimeout(self.timeout_seconds)
-            client.connect(self.socket_path)
-
-            try:
-                client.sendall(encoded)
-                raw_message = self._receive_one_message(client)
-            finally:
                 try:
-                    client.close()
-                except OSError:
-                    pass
+                        client = socket.socket(
+                                socket.AF_UNIX,
+                                socket.SOCK_STREAM,
+                        )
+                        client.settimeout(self.timeout_seconds)
+                        client.connect(self.socket_path)
 
-            parsed = self._parse_message(raw_message)
-            if parsed is None:
+                        try:
+                                client.sendall(encoded)
+                                raw_message = self._receive_one_message(client)
+                        finally:
+                                try:
+                                        client.close()
+                                except OSError:
+                                        pass
+
+                        parsed = self._parse_message(raw_message)
+
+                        if parsed is None:
+                                return False
+
+                        self.payload_received.emit(parsed)
+                        return True
+
+                except FileNotFoundError:
+                        self.error_occurred.emit(
+                                f"UNIX socket not found: {self.socket_path}"
+                        )
+
+                except ConnectionRefusedError:
+                        self.error_occurred.emit(
+                                f"Connection refused for socket: "
+                                f"{self.socket_path}"
+                        )
+
+                except socket.timeout:
+                        self.error_occurred.emit(
+                                "Socket request timed out."
+                        )
+
+                except OSError as exc:
+                        self.error_occurred.emit(
+                                f"Failed to communicate with UNIX socket: {exc}"
+                        )
+
                 return False
 
-            self.payload_received.emit(parsed)
-            return True
+        @staticmethod
+        def default_price_window_request() -> dict[str, Any]:
+                return {
+                        "window": "price_window",
+                        "action": "get_state",
+                }
 
-        except FileNotFoundError:
-            self.error_occurred.emit(
-                f"UNIX socket not found: {self.socket_path}"
-            )
-        except ConnectionRefusedError:
-            self.error_occurred.emit(
-                f"Connection refused for socket: {self.socket_path}"
-            )
-        except socket.timeout:
-            self.error_occurred.emit("Socket request timed out.")
-        except OSError as exc:
-            self.error_occurred.emit(
-                f"Failed to communicate with UNIX socket: {exc}"
-            )
+        def _receive_one_message(self, client: socket.socket) -> str:
+                """Read until one newline-delimited JSON message is received."""
+                buffer = ""
 
-        return False
+                while True:
+                        chunk = client.recv(4096)
 
-    @staticmethod
-    def default_price_window_request() -> dict[str, Any]:
-        return {
-            "window": "price_window",
-            "action": "get_state",
-        }
+                        if not chunk:
+                                break
 
-    def _receive_one_message(self, client: socket.socket) -> str:
-        """Read until one newline-delimited JSON message is received."""
-        buffer = ""
+                        buffer += chunk.decode("utf-8")
 
-        while True:
-            chunk = client.recv(4096)
+                        if "\n" in buffer:
+                                raw_message, _ = buffer.split("\n", 1)
+                                raw_message = raw_message.strip()
 
-            if not chunk:
-                break
+                                if raw_message:
+                                        return raw_message
 
-            buffer += chunk.decode("utf-8")
+                raise OSError(
+                        "Socket closed before a complete message was received."
+                )
 
-            if "\n" in buffer:
-                raw_message, _ = buffer.split("\n", 1)
-                raw_message = raw_message.strip()
+        def _parse_message(
+                self,
+                raw_message: str,
+        ) -> dict[str, Any] | None:
+                try:
+                        parsed = json.loads(raw_message)
 
-                if raw_message:
-                    return raw_message
+                except json.JSONDecodeError as exc:
+                        self.error_occurred.emit(
+                                f"Received invalid JSON payload: {exc}"
+                        )
+                        return None
 
-        raise OSError("Socket closed before a complete message was received.")
+                if not isinstance(parsed, dict):
+                        self.error_occurred.emit(
+                                "Received JSON payload is not an object/dictionary."
+                        )
+                        return None
 
-    def _parse_message(self, raw_message: str) -> dict[str, Any] | None:
-        try:
-            parsed = json.loads(raw_message)
-        except json.JSONDecodeError as exc:
-            self.error_occurred.emit(
-                f"Received invalid JSON payload: {exc}"
-            )
-            return None
-
-        if not isinstance(parsed, dict):
-            self.error_occurred.emit(
-                "Received JSON payload is not an object/dictionary."
-            )
-            return None
-
-        return parsed
+                return parsed

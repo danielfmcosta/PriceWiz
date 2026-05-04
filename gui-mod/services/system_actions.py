@@ -5,133 +5,162 @@ from models.app_state import AppState
 
 
 class SystemActions:
-    def __init__(self, app_state: AppState) -> None:
-        self.app_state = app_state
+        def __init__(self, app_state: AppState) -> None:
+                self.app_state = app_state
 
-        # Detectar backlight automaticamente
-        self.backlight_path = self._detect_backlight_path()
+                self.backlight_path = self._detect_backlight_path()
 
-    # ---------------- AUDIO ----------------
+        # ---------------- AUDIO ----------------
 
-    def toggle_audio_alerts(self) -> bool:
-        return self.app_state.toggle_audio_alerts()
+        def toggle_audio_alerts(self) -> bool:
+                return self.app_state.toggle_audio_alerts()
 
-    def is_audio_alerts_enabled(self) -> bool:
-        return self.app_state.is_audio_alerts_enabled()
+        def is_audio_alerts_enabled(self) -> bool:
+                return self.app_state.is_audio_alerts_enabled()
 
-    # ---------------- BRIGHTNESS ----------------
+        # ---------------- BRIGHTNESS ----------------
 
-    def _detect_backlight_path(self) -> str | None:
-        base_path = "/sys/class/backlight"
+        def _detect_backlight_path(self) -> str | None:
+                base_path = "/sys/class/backlight"
 
-        if not os.path.exists(base_path):
-            return None
+                if not os.path.exists(base_path):
+                        return None
 
-        entries = os.listdir(base_path)
-        if not entries:
-            return None
+                entries = os.listdir(base_path)
 
-        return os.path.join(base_path, entries[0])
+                if not entries:
+                        return None
 
-    def _read_int(self, path: str) -> int:
-        with open(path, "r") as f:
-            return int(f.read().strip())
+                return os.path.join(base_path, entries[0])
 
-    def _write_int(self, path: str, value: int) -> None:
-        try:
-            with open(path, "w") as f:
-                f.write(str(value))
-        except PermissionError:
-            print("⚠️ Permission denied writing brightness (try sudo)")
+        def _read_int(self, path: str) -> int:
+                with open(path, "r") as f:
+                        return int(f.read().strip())
 
-    def get_brightness(self) -> int:
-        if not self.backlight_path:
-            return self.app_state.get_brightness()
+        def _write_int(self, path: str, value: int) -> None:
+                try:
+                        with open(path, "w") as f:
+                                f.write(str(value))
 
-        try:
-            current = self._read_int(f"{self.backlight_path}/brightness")
-            max_val = self._read_int(f"{self.backlight_path}/max_brightness")
+                except PermissionError:
+                        print(
+                                "⚠️ Permission denied writing brightness "
+                                "(try sudo)"
+                        )
 
-            percent = int((current / max_val) * 100)
-            self.app_state.set_brightness(percent)
-            return percent
+        def get_brightness(self) -> int:
+                if not self.backlight_path:
+                        return self.app_state.get_brightness()
 
-        except Exception:
-            return self.app_state.get_brightness()
+                try:
+                        current = self._read_int(
+                                f"{self.backlight_path}/brightness"
+                        )
+                        max_val = self._read_int(
+                                f"{self.backlight_path}/max_brightness"
+                        )
 
-    def set_brightness(self, value: int) -> int:
-        value = self.app_state.set_brightness(value)
+                        percent = int((current / max_val) * 100)
+                        self.app_state.set_brightness(percent)
 
-        if not self.backlight_path:
-            return value
+                        return percent
 
-        try:
-            max_val = self._read_int(f"{self.backlight_path}/max_brightness")
-            raw_value = int((value / 100) * max_val)
+                except Exception:
+                        return self.app_state.get_brightness()
 
-            self._write_int(f"{self.backlight_path}/brightness", raw_value)
+        def set_brightness(self, value: int) -> int:
+                value = self.app_state.set_brightness(value)
 
-        except Exception as e:
-            print(f"⚠️ Brightness error: {e}")
+                if not self.backlight_path:
+                        return value
 
-        return value
+                try:
+                        max_val = self._read_int(
+                                f"{self.backlight_path}/max_brightness"
+                        )
+                        raw_value = int((value / 100) * max_val)
 
-    def increase_brightness(self, step: int = 10) -> int:
-        return self.set_brightness(self.get_brightness() + step)
+                        self._write_int(
+                                f"{self.backlight_path}/brightness",
+                                raw_value,
+                        )
 
-    def decrease_brightness(self, step: int = 10) -> int:
-        return self.set_brightness(self.get_brightness() - step)
+                except Exception as e:
+                        print(f"⚠️ Brightness error: {e}")
 
-    # ---------------- WIFI ----------------
+                return value
 
-    def is_wifi_enabled(self) -> bool:
-        try:
-            result = subprocess.run(
-                ["nmcli", "radio", "wifi"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            return result.stdout.strip().lower() == "enabled"
-        except Exception:
-            return False
-
-    def toggle_wifi(self) -> bool:
-        enabled = self.is_wifi_enabled()
-
-        try:
-            if enabled:
-                subprocess.run(
-                    ["nmcli", "radio", "wifi", "off"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+        def increase_brightness(self, step: int = 10) -> int:
+                return self.set_brightness(
+                        self.get_brightness() + step
                 )
-            else:
-                subprocess.run(
-                    ["nmcli", "radio", "wifi", "on"],
-                    capture_output=True,
-                    text=True,
-                    check=False,
+
+        def decrease_brightness(self, step: int = 10) -> int:
+                return self.set_brightness(
+                        self.get_brightness() - step
                 )
-        except Exception as exc:
-            print(f"Wi-Fi toggle error: {exc}")
 
-        return self.is_wifi_enabled()
+        # ---------------- WIFI ----------------
 
-    def get_current_wifi_ssid(self) -> str:
-        try:
-            result = subprocess.run(
-                ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+        def is_wifi_enabled(self) -> bool:
+                try:
+                        result = subprocess.run(
+                                ["nmcli", "radio", "wifi"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
 
-            for line in result.stdout.splitlines():
-                if line.startswith("yes:"):
-                    return line.split(":", 1)[1].strip()
+                        return result.stdout.strip().lower() == "enabled"
 
-            return ""
-        except Exception:
-            return ""
+                except Exception:
+                        return False
+
+        def toggle_wifi(self) -> bool:
+                enabled = self.is_wifi_enabled()
+
+                try:
+                        if enabled:
+                                subprocess.run(
+                                        ["nmcli", "radio", "wifi", "off"],
+                                        capture_output=True,
+                                        text=True,
+                                        check=False,
+                                )
+                        else:
+                                subprocess.run(
+                                        ["nmcli", "radio", "wifi", "on"],
+                                        capture_output=True,
+                                        text=True,
+                                        check=False,
+                                )
+
+                except Exception as exc:
+                        print(f"Wi-Fi toggle error: {exc}")
+
+                return self.is_wifi_enabled()
+
+        def get_current_wifi_ssid(self) -> str:
+                try:
+                        result = subprocess.run(
+                                [
+                                        "nmcli",
+                                        "-t",
+                                        "-f",
+                                        "active,ssid",
+                                        "dev",
+                                        "wifi",
+                                ],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
+
+                        for line in result.stdout.splitlines():
+                                if line.startswith("yes:"):
+                                        return line.split(":", 1)[1].strip()
+
+                        return ""
+
+                except Exception:
+                        return ""
