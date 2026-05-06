@@ -24,7 +24,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", []), load_file("comp",{})
+        return load_file("erse", {}), load_file("omie", [])
 
 # =====================================================
 # CORE UTILS
@@ -69,7 +69,6 @@ def minmax(o):
                         mn = min(mn, p)
                         mx = max(mx, p)
         return mn/1000, mx/1000
-
 def chart(i, arr, c, h):
         n = h * 4
         s = max(1, n // 24)
@@ -79,16 +78,32 @@ def chart(i, arr, c, h):
 # COMPUTE
 # =====================================================
 
-def compute(pv_capacity=None, pv_efficiency=None, tariff_type=None, tariff_period=None, company=None):
-        erse, omie,comp = load_data()
+def compute(request):
+        erse, omie = load_data()
+        print(omie.get("0"))
         idx = min(191, max(0, time_index()))
         now = datetime.datetime.now()
+
+        tariff_type = request.get("tariff_type")
+        tariff_period = request.get("tariff_period")
+        supplier = request.get("supplier")
+
+        # prices from GUI
+        price1 = float(request.get("price1") or 0)
+        price2 = float(request.get("price2") or 0)
+        price3 = float(request.get("price3") or 0)
+
+        pv_capacity = request.get("pv")
+
         t = tariff(tariff_type, tariff_period)
-        # price vector
+        # ==========================================
+        # PRICE VECTOR
+        # ==========================================
         if t != "DINAMICO":
                 base = erse.get(t, {})
-                now = datetime.datetime.now()
+
                 nxt = now + datetime.timedelta(days=1)
+
                 vec = (
                         base.get(season(now), {}).get(day_type(now), ["V"] * 96) +
                         base.get(season(nxt), {}).get(day_type(nxt), ["V"] * 96)
@@ -97,32 +112,51 @@ def compute(pv_capacity=None, pv_efficiency=None, tariff_type=None, tariff_perio
                 if t == "SIMPLE":
                         vec = ["S"] * SLOTS
 
-                company_prices = comp.get(company or "", {})
-                
-                price = [
-                        float(company_prices[RULES[t][v]])
-                        for v in vec
-                ]
+                # 🔥 map GUI prices
+                def map_price(v):
+                        if t == "SIMPLE":
+                                return price1
+                        elif "BI" in t:
+                                return price1 if v == "V" else price2
+                        elif "TRI" in t:
+                                if v == "V": return price1
+                                elif v == "C": return price2
+                                elif v == "P": return price3
+                        return price1
+
+                price = [map_price(v) for v in vec]
+
         else:
                 raw = omie.get("0", []) + omie.get("+1", [])
                 price = [p/1000 for p in raw if isinstance(p, (int, float))]
-        # colors
+
+        # ==========================================
+        # COLORS
+        # ==========================================
         if t != "DINAMICO":
                 colors = [color_static(v, t) for v in vec]
         else:
                 mn, mx = minmax(omie)
                 colors = [color_dynamic(price[i], mn, mx) for i in range(len(price))]
-        # next move
+
+        # ==========================================
+        # NEXT PRICE CHANGE
+        # ==========================================
         nxt_type, nxt_time = None, None
         cur = vec[idx] if t != "DINAMICO" else price[idx]
-        
+
         for i in range(idx+1, min(SLOTS, len(price))):
                 if (vec[i] if t != "DINAMICO" else price[i]) != cur:
                         nxt_type = "increase" if (
                                 (vec[i] > cur) if t != "DINAMICO" else (price[i] > cur)
                         ) else "decrease"
+
                         nxt_time = f"{(i//4)%24:02d}:{(i%4)*15:02d}"
                         break
+
+        # ==========================================
+        # OUTPUT
+        # ==========================================
         return {
                 "timestamp": now.strftime("%Y/%m/%d|%H:%M"),
                 "current_omie_price": f"{price[idx]:.3f}",
@@ -143,19 +177,20 @@ def compute(pv_capacity=None, pv_efficiency=None, tariff_type=None, tariff_perio
 # =====================================================
 def is_full_request(r):
         required = {
-                "company",
+                "supplier",
                 "tariff_type",
                 "tariff_period",
                 "contracted_power",
                 "local",
-                "pv_capacity",
-                "pv_efficiency"
+                "pv",
+                "price1"
         }
         return isinstance(r, dict) and required.issubset(r.keys())
 
 def start():
         os.makedirs(BASE_PATH, exist_ok=True)
-        if os.path.exists(SOCKET_PATH): os.remove(SOCKET_PATH)
+        if os.path.exists(SOCKET_PATH):
+                os.remove(SOCKET_PATH)
 
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.bind(SOCKET_PATH)
@@ -164,22 +199,21 @@ def start():
         while True:
                 c, _ = s.accept()
                 try:
-                        request = json.loads(c.recv(4096).decode())
+                        data = c.recv(4096).decode().strip()
+                        request = json.loads(data)
 
                         if is_full_request(request):
-                                out = compute(
-                                        request.get("pv_capacity"),
-                                        request.get("pv_efficiency"),
-                                        request.get("tariff_type"),
-                                        request.get("tariff_period"),
-                                        request.get("company")
-                                )
+                                out = compute(request)
                         else:
                                 out = {"error": "Incomplete request payload"}
-                        c.sendall((json.dumps(out)+"\n").encode())
+
+                        c.sendall((json.dumps(out) + "\n").encode())
+
                 except Exception as e:
-                        c.sendall((json.dumps({"err": str(e)})+"\n").encode())
-                c.close()
+                        c.sendall((json.dumps({"error": str(e)}) + "\n").encode())
+
+                finally:
+                        c.close()
 
 if __name__ == "__main__":
         start()
