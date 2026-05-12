@@ -46,7 +46,6 @@ class GUIController(QObject):
                 self._connect_ui_signals()
                 self._connect_socket_signals()
                 self._initialize_data_source()
-                self._load_energy_profile_from_file()
 
         def _connect_ui_signals(self) -> None:
                 self.price_window.prev_button.clicked.connect(self._handle_prev)
@@ -105,10 +104,22 @@ class GUIController(QObject):
                 )
 
         def _initialize_data_source(self) -> None:
-                success = self._request_backend_payload()
+                profile_loaded = self._load_energy_profile_from_file()
 
-                if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
-                        self.load_mock_payload()
+                if profile_loaded:
+                        payload = (
+                                self.energy_profile_window
+                                .get_energy_profile_payload()
+                        )
+
+                        success = self._request_backend_payload(payload)
+
+                        if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
+                                self.load_mock_payload()
+
+                        return
+
+                self.load_mock_payload()
 
         def _request_backend_payload(
                 self,
@@ -183,25 +194,11 @@ class GUIController(QObject):
         def _handle_prev(self) -> None:
                 print("PREV button clicked")
 
-                self._request_backend_payload(
-                        {
-                                "window": "price_window",
-                                "action": "prev",
-                        }
-                )
-
         def _handle_next(self) -> None:
                 print("NEXT button clicked")
 
                 self.main_window.stack.setCurrentWidget(
                         self.time_series_window
-                )
-
-                self._request_backend_payload(
-                        {
-                                "window": "price_window",
-                                "action": "next",
-                        }
                 )
 
         def _handle_forecast_next(self) -> None:
@@ -218,13 +215,6 @@ class GUIController(QObject):
                 print("SETTINGS button clicked")
                 self.main_window.stack.setCurrentWidget(
                         self.settings_window
-                )
-
-                self._request_backend_payload(
-                        {
-                                "window": "price_window",
-                                "action": "settings",
-                        }
                 )
 
         def _handle_back_to_price(self) -> None:
@@ -286,9 +276,9 @@ class GUIController(QObject):
                 except OSError as exc:
                         print(f"Failed to save energy profile: {exc}")
 
-        def _load_energy_profile_from_file(self) -> None:
+        def _load_energy_profile_from_file(self) -> bool:
                 if not self.ENERGY_PROFILE_PATH.exists():
-                        return
+                        return False
 
                 try:
                         with self.ENERGY_PROFILE_PATH.open(
@@ -299,7 +289,7 @@ class GUIController(QObject):
 
                         if not isinstance(payload, dict):
                                 print("Saved energy profile is invalid.")
-                                return
+                                return False
 
                         self.energy_profile_window.load_energy_profile_payload(
                                 payload
@@ -310,8 +300,11 @@ class GUIController(QObject):
                                 f"{self.ENERGY_PROFILE_PATH}"
                         )
 
+                        return True
+
                 except (OSError, json.JSONDecodeError) as exc:
                         print(f"Failed to load energy profile: {exc}")
+                        return False
 
         def _handle_energy_profile_submit(self) -> None:
                 print("ENERGY PROFILE SUBMIT clicked")

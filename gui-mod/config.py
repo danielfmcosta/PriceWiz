@@ -10,4 +10,3 @@ SOCKET_PATH = str(Path("~/.pricewiz/socket.sock").expanduser())
 SOCKET_TIMEOUT_SECONDS = 2.0
 
 USE_MOCK_DATA_IF_SOCKET_FAILS = True
-AUTO_REQUEST_ON_CONNECT = True
