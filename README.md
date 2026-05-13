@@ -67,6 +67,20 @@ Dataset format (omie.data)
 }
 ```
 
+**Forecast Dataset:** `~/.pricewiz/forecast.data` 
+- Provides a rolling 3-day window of spot prices. Keys represent relative day offsets:
+- +2 to +4: Future forecast data.
+- Note: The Forecast block performs an atomic overwrite of the entire JSON structure upon each update to ensure data integrity across the temporal window.
+
+Dataset format (omie.data)
+```json
+{
+        "+2": [150.17, 144.42,..., 136.55, 132.65, 148.22],
+        "+3": [150.17, 144.42,..., 136.55, 132.65, 148.22],
+        "+4": [150.17, 144.42,..., 136.55, 132.65, 148.22],
+}
+```
+
 **Company Dataset:** `~/.pricewiz/comp.data` 
 Stores commercial reference values for various energy providers (EDP, GALP, etc.) across different cycle types (Simple, Bi-Horário, Tri-Horário). 
 
@@ -111,6 +125,8 @@ omie_price = dataset_omie["0"][temporal_index]
 tariff_state = dataset_erse[tariff_type][season][day_type][temporal_index]
 ```
 
+
+
 ### GUI & OS Integration
 
 The `GUI` block renders application content received from the `Calculation` block and manages the host environment via direct OS calls.
@@ -125,14 +141,20 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
 ```json
 {
   "timestamp": "2026/04/20|10:20",
+  "time": "10:20",
+  "date": "20 May 2026",
   "current_omie_price": "10.00",
   "current_erse_color": "green",
   "upcoming_sub_label": "Next peak at 18:45",
   "barchart_ylim": ["10.0", "50.2"],
-  "barchart24": [["10:00", "20.79", "green"], ["10:15", "21.10", "yellow"], "..."],
-  "barchart18": "...",
-  "barchart12": "...",
-  "barchart6": "...",
+  "barchart72": [["10:00", "20.79", "green"], ["10:15", "21.10", "yellow"], "..."],
+  "barchart48": ...,
+  "barchart24": ...,
+  "barchart18": ...,
+  "barchart12": ...,
+  "barchart6": ...,
+  "weather":{"curr":"10.0", "H":"12.0", "L":"9.0", "icon":"./pricewiz/icons/sunny.jpg"},
+  "co2":{"index":"0.92", "icon":"./pricewiz/icons/leaf.jpg"},
 }
 ```
 
