@@ -128,6 +128,7 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "current_omie_price": "10.00",
   "current_erse_color": "green",
   "upcoming_sub_label": "Next peak at 18:45",
+  "barchart_ylim": ["10.0", "50.2"],
   "barchart24": [["10:00", "20.79", "green"], ["10:15", "21.10", "yellow"], "..."],
   "barchart18": "...",
   "barchart12": "...",
