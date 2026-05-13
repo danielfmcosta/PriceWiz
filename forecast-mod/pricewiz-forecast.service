@@ -1,0 +1,10 @@
+[Unit]
+Description=PriceWiz forecast (one-shot)
+After=network-online.target pricewiz-omie.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 %h/pricewiz/pricewiz_forecast.py
+WorkingDirectory=%h/pricewiz
+Nice=10

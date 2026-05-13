@@ -1,0 +1,16 @@
+[Unit]
+Description=Run PriceWiz forecast every 30 minutes
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# Fire 15 minutes after boot (so pricewiz-omie has populated omie.data first),
+# then every 30 minutes. The 15-min phase offset relative to pricewiz-omie.timer
+# guarantees the forecast always reads the freshest omie.data.
+OnBootSec=15min
+OnUnitActiveSec=30min
+# Catch-up after suspend / missed activations (e.g. laptop closed)
+Persistent=true
+Unit=pricewiz-forecast.service
+
+[Install]
+WantedBy=timers.target

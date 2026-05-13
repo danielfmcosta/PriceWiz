@@ -1,0 +1,13 @@
+{
+  "output_folder": "~/.pricewiz",
+  "log_file": "fetch.log",
+  "omie": {
+    "output_file": "omie.data"
+  },
+  "forecast": {
+    "output_file": "forecast.data",
+    "exog_file": "exog.data",
+    "params_file": "forecast_params.data",
+    "horizon_slots": 288
+  }
+}
