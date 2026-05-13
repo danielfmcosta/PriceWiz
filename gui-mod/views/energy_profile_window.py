@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
+import subprocess
 from PySide6.QtWidgets import (
         QWidget,
         QVBoxLayout,
@@ -225,6 +226,8 @@ class EnergyProfileWindow(QWidget):
                 super().__init__()
 
                 self.system_actions = system_actions
+                self.keyboard_process = None
+
                 self.setMinimumSize(320, 240)
                 self.setObjectName("energyProfileWindow")
 
@@ -574,7 +577,7 @@ class EnergyProfileWindow(QWidget):
 
                 elif is_bi_hourly:
                         self.price1_label.setText("Off-peak price")
-                        self.price2_label.setText("Non-off-peak price")
+                        self.price2_label.setText("Peak price")
 
                         self.main_grid.addWidget(
                                 self.price1_container,
@@ -631,11 +634,43 @@ class EnergyProfileWindow(QWidget):
                         items,
                         max_visible_items=max_visible,
                 )
+        
+        def open_virtual_keyboard(self):
+                if self.keyboard_process is None:
+                        try:
+                                self.keyboard_process = subprocess.Popen(
+                                        ["matchbox-keyboard"]
+                                )
+                        except FileNotFoundError:
+                                pass
+
+        def close_virtual_keyboard(self):
+                if self.keyboard_process:
+                        self.keyboard_process.terminate()
+                        self.keyboard_process = None
 
         def _create_text_input(self, placeholder: str) -> QLineEdit:
                 input_box = QLineEdit()
+
                 input_box.setFixedHeight(30)
                 input_box.setPlaceholderText(placeholder)
+
+                original_focus_in = input_box.focusInEvent
+
+                def custom_focus_in(event):
+                        self.open_virtual_keyboard()
+                        original_focus_in(event)
+
+                input_box.focusInEvent = custom_focus_in
+
+                original_focus_out = input_box.focusOutEvent
+
+                def custom_focus_out(event):
+                        self.close_virtual_keyboard()
+                        original_focus_out(event)
+
+                input_box.focusOutEvent = custom_focus_out
+
                 input_box.setStyleSheet(
                         """
                         QLineEdit {
@@ -745,6 +780,7 @@ class EnergyProfileWindow(QWidget):
 
         def hideEvent(self, event) -> None:
                 self.close_all_dropdowns()
+                self.close_virtual_keyboard()
                 super().hideEvent(event)
 
         def _create_menu_button(self, text: str) -> QPushButton:
