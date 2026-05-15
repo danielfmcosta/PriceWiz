@@ -24,7 +24,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", [])
+        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[])
 
 # =====================================================
 # CORE UTILS
@@ -62,25 +62,32 @@ def color_dynamic(x, mn, mx):
         g = mx - mn
         return "green" if x <= mn + g/3 else "yellow" if x <= mn + 2*g/3 else "red"
 
-def minmax(o):
+def minmax(price):
         mn, mx = 1e9, -1e9
-        for v in o.values():
-                for p in v:
-                        mn = min(mn, p)
-                        mx = max(mx, p)
-        return mn/1000, mx/1000
+        for i in range(1,len(price)):
+                mn = min(mn, price[i])
+                mx = max(mx, price[i])
+        return mn, mx
 def chart(i, arr, c, h):
         n = h * 4
         s = max(1, n // 24)
         return [[f"{(j:=min(len(arr)-1, i+k*s))//4%24:02d}:{(j%4)*15:02d}", f"{arr[j]:.3f}", c[j]] for k in range(24)]
+
+def merge_data(omie,forecast):
+        inc=omie.get("+1")
+        comp = forecast.get("+1")
+        for i in range(1,96):
+                if inc[i] == 0:
+                        inc[i] = comp[i]
+        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96)
+        return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
 # COMPUTE
 # =====================================================
 
 def compute(request):
-        erse, omie = load_data()
-        print(omie.get("0"))
+        erse, omie,forecast = load_data()
         idx = min(191, max(0, time_index()))
         now = datetime.datetime.now()
 
@@ -112,7 +119,7 @@ def compute(request):
                 if t == "SIMPLE":
                         vec = ["S"] * SLOTS
 
-                # 🔥 map GUI prices
+                # map GUI prices
                 def map_price(v):
                         if t == "SIMPLE":
                                 return price1
@@ -127,16 +134,14 @@ def compute(request):
                 price = [map_price(v) for v in vec]
 
         else:
-                raw = omie.get("0", []) + omie.get("+1", [])
-                price = [p/1000 for p in raw if isinstance(p, (int, float))]
-
+                price = merge_data(omie,forecast.get("day_vectors",{}))
         # ==========================================
         # COLORS
         # ==========================================
         if t != "DINAMICO":
                 colors = [color_static(v, t) for v in vec]
         else:
-                mn, mx = minmax(omie)
+                mn, mx = minmax(price)
                 colors = [color_dynamic(price[i], mn, mx) for i in range(len(price))]
 
         # ==========================================
@@ -166,6 +171,9 @@ def compute(request):
                         else "Next price drop at " + nxt_time if nxt_type == "decrease"
                         else "No price move"
                 ),
+                "barchart_ylim": [mn*0.9,mx],
+                "barchart72": chart(idx, price, colors, 72),
+                "barchart48": chart(idx, price, colors, 48),
                 "barchart24": chart(idx, price, colors, 24),
                 "barchart18": chart(idx, price, colors, 18),
                 "barchart12": chart(idx, price, colors, 12),
