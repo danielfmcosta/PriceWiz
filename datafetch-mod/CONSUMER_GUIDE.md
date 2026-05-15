@@ -88,19 +88,25 @@ assert set(omie.keys()) == expected
 
 ## comp.data
 
-Per-supplier reference tariffs (EUR/kWh) across the cycle types. Five
+Per-supplier reference tariffs (EUR/kWh) across the cycle types. Ten
 suppliers, each with six cycle entries. Values are JSON strings — convert
 with `float()` on read.
 
 ```python
 comp = json.load(open("/home/you/.pricewiz/comp.data"))
 # {
-#   "Luzboa":        {"SIMPLE": "0.1550", "BI-PEAK": "0.1782", "BI-VALLEY": "0.0853",
-#                     "TRI-PEAK": "0.2015", "TRI-SHOULDER": "0.1628", "TRI-VALLEY": "0.0775"},
-#   "Coopérnico":    {…},
-#   "Goldenergy":    {…},
-#   "Iberdrola":     {…},
-#   "EDP Comercial": {…}
+#   "Alfa Energia":    {"SIMPLE": "0.1490", "BI-PEAK": "0.1713", "BI-VALLEY": "0.0820",
+#                       "TRI-PEAK": "0.1937", "TRI-SHOULDER": "0.1565", "TRI-VALLEY": "0.0745"},
+#   "SU Eletricidade": {…},
+#   "Coopérnico":      {…},
+#   "Galp":            {…},
+#   "Goldenergy":      {…},
+#   "Repsol":          {…},
+#   "Iberdrola":       {…},
+#   "Endesa":          {…},
+#   "EDP Comercial":   {…},
+#   "MEO Energia":     {"SIMPLE": "0.1750", "BI-PEAK": "0.2012", "BI-VALLEY": "0.0963",
+#                       "TRI-PEAK": "0.2275", "TRI-SHOULDER": "0.1837", "TRI-VALLEY": "0.0875"}
 # }
 
 # Single rate

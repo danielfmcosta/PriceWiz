@@ -396,12 +396,14 @@ class TestWriteOmie(unittest.TestCase):
 class TestCompany(unittest.TestCase):
     EXPECTED_CYCLES = {"SIMPLE", "BI-PEAK", "BI-VALLEY",
                        "TRI-PEAK", "TRI-SHOULDER", "TRI-VALLEY"}
+    EXPECTED_SUPPLIERS = {"Alfa Energia", "Coopérnico", "EDP Comercial",
+                          "Endesa", "Galp", "Goldenergy", "Iberdrola",
+                          "MEO Energia", "Repsol", "SU Eletricidade"}
 
     def test_dataset_shape(self):
         data = pw.build_company_dataset()
-        self.assertEqual(len(data), 5)
-        self.assertIn("Luzboa", data)
-        self.assertIn("EDP Comercial", data)
+        self.assertEqual(len(data), 10)
+        self.assertEqual(set(data.keys()), self.EXPECTED_SUPPLIERS)
         for name, row in data.items():
             self.assertEqual(set(row.keys()), self.EXPECTED_CYCLES)
 
@@ -416,7 +418,9 @@ class TestCompany(unittest.TestCase):
     def test_supplier_ordering_by_price(self):
         """Cheaper suppliers must have lower SIMPLE rates than pricier ones."""
         data = pw.build_company_dataset()
-        order = ["Luzboa", "Coopérnico", "Goldenergy", "Iberdrola", "EDP Comercial"]
+        order = ["Alfa Energia", "SU Eletricidade", "Coopérnico", "Galp",
+                 "Goldenergy", "Repsol", "Iberdrola", "Endesa",
+                 "EDP Comercial", "MEO Energia"]
         rates = [float(data[n]["SIMPLE"]) for n in order]
         self.assertEqual(rates, sorted(rates),
                          "SIMPLE rates should be non-decreasing in supplier order")
@@ -453,25 +457,25 @@ class TestCompany(unittest.TestCase):
 
     def test_validate_rejects_missing_cycle(self):
         bad = pw.build_company_dataset()
-        del bad["Luzboa"]["TRI-PEAK"]
+        del bad["Alfa Energia"]["TRI-PEAK"]
         with self.assertRaises(AssertionError):
             pw.validate_company_dataset(bad)
 
     def test_validate_rejects_non_string_value(self):
         bad = pw.build_company_dataset()
-        bad["Luzboa"]["SIMPLE"] = 0.155       # number, not string
+        bad["Alfa Energia"]["SIMPLE"] = 0.149       # number, not string
         with self.assertRaises(AssertionError):
             pw.validate_company_dataset(bad)
 
     def test_validate_rejects_unparseable_value(self):
         bad = pw.build_company_dataset()
-        bad["Luzboa"]["SIMPLE"] = "not a number"
+        bad["Alfa Energia"]["SIMPLE"] = "not a number"
         with self.assertRaises(AssertionError):
             pw.validate_company_dataset(bad)
 
     def test_validate_rejects_implausible_value(self):
         bad = pw.build_company_dataset()
-        bad["Luzboa"]["SIMPLE"] = "5.0000"    # 5 EUR/kWh = absurd
+        bad["Alfa Energia"]["SIMPLE"] = "5.0000"    # 5 EUR/kWh = absurd
         with self.assertRaises(AssertionError):
             pw.validate_company_dataset(bad)
 
@@ -481,7 +485,7 @@ class TestCompany(unittest.TestCase):
             self.assertTrue(pw.write_company(cfg))
             data = json.loads((Path(d) / "comp.data").read_text())
             pw.validate_company_dataset(data)
-            self.assertEqual(len(data), 5)
+            self.assertEqual(len(data), 10)
 
 
 # --------------------------------------------------------------------------

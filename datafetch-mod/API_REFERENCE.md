@@ -164,9 +164,9 @@ End-to-end ERSE pipeline: resolve paths, build, validate, atomically write.
 ### `COMPANY_BASE_RATES` *(module-level constant)*
 
 Mapping of supplier name → SIMPLE rate (EUR/kWh, float). Used as the seed
-value from which all cycle-specific rates are derived. Suppliers are
-currently ordered cheapest first: Luzboa, Coopérnico, Goldenergy,
-Iberdrola, EDP Comercial.
+value from which all cycle-specific rates are derived. Ten suppliers,
+ordered cheapest first: Alfa Energia, SU Eletricidade, Coopérnico, Galp,
+Goldenergy, Repsol, Iberdrola, Endesa, EDP Comercial, MEO Energia.
 
 These values are stand-ins, not scraped from rate cards (Portuguese retail
 electricity tariffs aren't published in machine-readable form). Update
@@ -436,7 +436,7 @@ For per-supplier reference tariffs (UI selection, price computation):
 
 ```python
 comp = json.loads((pathlib.Path.home() / ".pricewiz/comp.data").read_text())
-# {"Luzboa": {"SIMPLE": "0.1550", "BI-PEAK": "0.1782", ...}, ...}
+# {"Alfa Energia": {"SIMPLE": "0.1490", "BI-PEAK": "0.1713", ...}, ...}
 edp_simple = float(comp["EDP Comercial"]["SIMPLE"])         # 0.172
 edp_peak   = float(comp["EDP Comercial"]["TRI-PEAK"])       # 0.2236
 ```

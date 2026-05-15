@@ -84,9 +84,13 @@ ERSE_SCHEDULES = {
 }
 
 ## @brief Per-supplier base SIMPLE-rate seeds (EUR/kWh).
+#  Plausible stand-ins (not public rate cards), kept in ascending order so
+#  the generated dataset's supplier ordering stays price-monotonic.
 COMPANY_BASE_RATES = {
-        "Luzboa": 0.155, "Coopérnico": 0.158, "Goldenergy": 0.162,
-        "Iberdrola": 0.167, "EDP Comercial": 0.172,
+        "Alfa Energia": 0.149, "SU Eletricidade": 0.153,
+        "Coopérnico": 0.158, "Galp": 0.160, "Goldenergy": 0.162,
+        "Repsol": 0.164, "Iberdrola": 0.167, "Endesa": 0.169,
+        "EDP Comercial": 0.172, "MEO Energia": 0.175,
 }
 ## @brief Multipliers from SIMPLE to each cycle-specific rate.
 CYCLE_RATIOS = {
