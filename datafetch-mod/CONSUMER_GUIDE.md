@@ -57,8 +57,12 @@ omie["-1"][38]   # yesterday's price at the same quarter-hour
 omie["+1"][38]   # tomorrow's price at the same quarter-hour
 ```
 
-The hourly OMIE data is expanded ×4 into quarter-hour slots — four
-consecutive slots within a day always share the same value.
+OMIE now publishes the day-ahead market at 15-minute resolution, so each of
+the 96 slots carries its own price — do **not** assume four consecutive slots
+share a value (they did before May 2026, when hourly prices were upsampled
+×4; that assumption now hides real intra-hour swings, including negative
+solar-hour prices). Legacy hourly days and DST short/long days still fall
+back to ×4 expansion, so the array is always exactly 96 floats.
 
 ### Checking if tomorrow is published
 

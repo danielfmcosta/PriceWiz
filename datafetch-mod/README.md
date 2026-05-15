@@ -40,18 +40,21 @@ selects which calendar day the vector represents, relative to today.
 ## Install
 
 ```bash
-pip install OMIEData "pandas<=1.5.3"
+pip install requests pandas
 ```
+
+OMIE prices are fetched and parsed in-house (`_fetch_omie_window`) directly
+from the daily `.TXT` files. The old `OMIEData` dependency was dropped in
+May 2026: its file reader hard-truncated every row to the first 24 fields,
+which silently corrupted output once OMIE moved to a 15-minute market
+(96 values/day). No pinned pandas or `en_DK.UTF-8` locale is needed anymore.
 
 **WSL / fresh Ubuntu gotchas** — if you hit errors on the first run:
 
-- **`'DataFrame' object has no attribute 'append'`** — you have pandas ≥ 2.0.
-  OMIEData needs ≤ 1.5.3. Use the pinned version above.
-- **`unsupported locale setting`** — OMIEData calls `setlocale(LC_NUMERIC, "en_DK.UTF-8")`.
-  Generate it once:
-  ```bash
-  sudo locale-gen en_DK.UTF-8 && sudo update-locale
-  ```
+- **`requests not installed; cannot fetch OMIE`** — `pip install requests`.
+- **OMIE day missing / `HTTP 404`** — that day isn't published yet; history
+  days are zero-filled (logged as a warning), a missing D+1 is zero-filled,
+  and a missing *today* is fatal (exit 1) — unchanged behaviour.
 - **Silent `fetch.log` (0 bytes)** — only happens if an imported library
   pre-configures the root logger; the script clears existing handlers on
   startup, so on any recent version this is fixed.

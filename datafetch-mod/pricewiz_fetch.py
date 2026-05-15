@@ -33,10 +33,9 @@ try:
 except ImportError:
         pd = None
 try:
-        from OMIEData.DataImport.omie_marginalprice_importer import (
-                OMIEMarginalPriceFileImporter)
+        import requests
 except ImportError:
-        OMIEMarginalPriceFileImporter = None
+        requests = None
 
 
 # --- constants -----------------------------------------------------------
@@ -44,6 +43,13 @@ SLOTS_PER_DAY = 96
 SLOTS_PER_HOUR = 4
 OMIE_HISTORY_DAYS = 5
 V, NV, C, P = "V", "NV", "C", "P"
+
+# OMIE day-ahead marginal-price file (one .TXT per day).
+OMIE_BASE_URL = "https://www.omie.es/sites/default/files/dados/"
+# Row labels are Latin-1; match the accent-free prefix so decoding of
+# "español"/"português" can never break the lookup.
+OMIE_ES_PREFIX = "Precio marginal en el sistema espa"
+OMIE_PT_PREFIX = "Precio marginal en el sistema portugu"
 
 DEFAULT_CONFIG = {
         "output_folder": "~/.pricewiz",
@@ -237,31 +243,97 @@ def write_company(config: dict) -> bool:
 
 
 # --- OMIE ----------------------------------------------------------------
-def _hourly_to_96_slots(hourly: Iterable) -> Optional[list[float]]:
-        clean = [float(h) for h in hourly
+## @brief Map a day's raw OMIE price list onto exactly 96 quarter-hour slots.
+#  OMIE moved the day-ahead market to 15-minute resolution: a normal day now
+#  has 96 values that map 1:1 onto the 96 slots. Legacy hourly files (and DST
+#  short/long days) arrive at ~24-value resolution and are upsampled ×4. The
+#  cutover is length-driven — anything already sub-hourly is taken
+#  slot-for-slot, so we never quadruplicate genuine 15-minute data.
+def _hourly_to_96_slots(values: Iterable) -> Optional[list[float]]:
+        clean = [float(h) for h in values
                  if h is not None and not (isinstance(h, float) and math.isnan(h))]
         if not clean:
                 return None
-        slots = [p for h in clean for p in [h] * SLOTS_PER_HOUR]
+        if len(clean) > SLOTS_PER_DAY // 2:        # already quarter-hour (≈96)
+                slots = list(clean)
+        else:                                      # hourly (≈24) → expand ×4
+                slots = [p for h in clean for p in [h] * SLOTS_PER_HOUR]
         if len(slots) < SLOTS_PER_DAY:
-                slots.extend([slots[-1]] * (SLOTS_PER_DAY - len(slots)))
+                slots = slots + [slots[-1]] * (SLOTS_PER_DAY - len(slots))
         return slots[:SLOTS_PER_DAY]
 
 
-def _fetch_omie_window(date_ini: dt.date, date_end: dt.date):
-        if OMIEMarginalPriceFileImporter is None or pd is None:
-                logging.error("OMIEData/pandas not installed")
+## @brief Build the OMIE daily-file URL for one date.
+def _omie_url(d: dt.date) -> str:
+        stamp = f"{d.day:02d}_{d.month:02d}_{d.year:04d}"
+        return (f"{OMIE_BASE_URL}AGNO_{d.year:04d}/MES_{d.month:02d}/TXT/"
+                f"INT_PBC_EV_H_1_{stamp}_{stamp}.TXT")
+
+
+## @brief Download one OMIE daily file; None on any HTTP/transport failure.
+def _download_omie_txt(url: str) -> Optional[str]:
+        if requests is None:
+                logging.error("requests not installed; cannot fetch OMIE")
                 return None
-        ini = dt.datetime.combine(date_ini, dt.time.min)
-        end = dt.datetime.combine(date_end, dt.time.min)
         try:
-                df = OMIEMarginalPriceFileImporter(
-                        date_ini=ini, date_end=end).read_to_dataframe(verbose=False)
+                r = requests.get(url, allow_redirects=True, timeout=30,
+                                 headers={"User-Agent": "PriceWiz-fetch/2"})
         except Exception as e:
-                logging.warning("OMIE fetch failed [%s, %s]: %s", date_ini, date_end, e)
+                logging.warning("OMIE download failed %s: %s", url, e)
                 return None
-        if df is None or df.empty:
+        if r.status_code != 200 or not r.content:
+                logging.warning("OMIE %s -> HTTP %s", url, r.status_code)
                 return None
+        r.encoding = "latin-1"          # OMIE serves ISO-8859-1
+        return r.text
+
+
+## @brief Parse the first price row whose label starts with *prefix*.
+#  Returns the raw field list (24 legacy / 96 fifteen-minute), decimal-comma
+#  aware. Empty trailing cells are dropped; never raises.
+def _parse_price_row(text: str, prefix: str) -> Optional[list[float]]:
+        for line in text.splitlines():
+                cells = line.split(";")
+                if not cells or not cells[0].strip().startswith(prefix):
+                        continue
+                out = []
+                for c in cells[1:]:
+                        c = c.strip()
+                        if not c:
+                                continue
+                        try:
+                                out.append(float(c.replace(",", ".")))
+                        except ValueError:
+                                continue
+                return out or None
+        return None
+
+
+## @brief Fetch [date_ini, date_end] as a DataFrame (DATE, CONCEPT, H1…HN).
+#  Replaces OMIEData, whose reader hard-truncates each row to the first 24
+#  fields and so silently dropped 72 of every 96 fifteen-minute values.
+def _fetch_omie_window(date_ini: dt.date, date_end: dt.date):
+        if pd is None:
+                logging.error("pandas not installed")
+                return None
+        rows = []
+        d = date_ini
+        while d <= date_end:
+                text = _download_omie_txt(_omie_url(d))
+                if text:
+                        for concept, prefix in (("PRICE_SP", OMIE_ES_PREFIX),
+                                                ("PRICE_PT", OMIE_PT_PREFIX)):
+                                prices = _parse_price_row(text, prefix)
+                                if prices:
+                                        row = {"DATE": d, "CONCEPT": concept}
+                                        row.update({f"H{i}": p
+                                                    for i, p in enumerate(prices, 1)})
+                                        rows.append(row)
+                d += dt.timedelta(days=1)
+        if not rows:
+                logging.warning("OMIE: no data for [%s, %s]", date_ini, date_end)
+                return None
+        df = pd.DataFrame(rows)
         df["DATE"] = pd.to_datetime(df["DATE"])
         return df.sort_values(by="DATE")
 

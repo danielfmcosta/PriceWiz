@@ -225,45 +225,69 @@ End-to-end company pipeline: build, validate, atomically write to
 
 ## OMIE
 
-### `_hourly_to_96_slots(hourly_prices) -> list[float] | None`
+### `_hourly_to_96_slots(values) -> list[float] | None`
 
-Expand hourly OMIE prices into exactly 96 quarter-hour slots.
+Map one day's raw OMIE price list onto exactly 96 quarter-hour slots.
 
 | Param | Type | Meaning |
 |---|---|---|
-| `hourly_prices` | `Iterable[float \| None]` | Raw hourly values. `None` and `NaN` entries are filtered before counting. |
+| `values` | `Iterable[float \| None]` | Raw price fields. `None` and `NaN` entries are filtered before counting. |
 
-**DST handling** is length-driven, decided after filtering invalid entries:
+**Resolution / DST handling** is length-driven, decided after filtering
+invalid entries (cutover at `SLOTS_PER_DAY // 2 = 48`):
 
 | Valid entries | Behaviour |
 |---|---|
-| `24` | Expand 1:4 directly → 96 slots. |
-| `23` | Expand (92 slots) then right-pad with the last value. Typical spring-forward day. |
-| `25` | Expand (100 slots) then truncate the tail. Typical fall-back day. |
-| other | Best-effort expansion + `WARNING` log message. |
+| `> 48` (≈96) | Already 15-minute — taken slot-for-slot, **no ×4**. `<96` right-padded, `>96` tail-truncated (15-min DST days). |
+| `≤ 48` (≈24) | Legacy hourly — expand 1:4. `23`→pad (spring-forward), `25`→truncate (fall-back). |
 
-Returns `None` **only** when zero valid entries remain (library error,
-empty response).
+Since OMIE's May-2026 switch to a 15-minute market a normal day arrives as
+96 values and is passed through unchanged; the old code quadruplicated the
+first 24 fields, which silently corrupted every day. Returns `None` **only**
+when zero valid entries remain.
+
+### `_omie_url(d) -> str`
+
+Build the OMIE daily-file URL for `datetime.date d`:
+`…/AGNO_YYYY/MES_MM/TXT/INT_PBC_EV_H_1_DD_MM_YYYY_DD_MM_YYYY.TXT`
+(`DD`/`MM` zero-padded). Matches the path layout the OMIEData downloader used.
+
+### `_download_omie_txt(url) -> str | None`
+
+`requests.get` with `timeout=30` and an explicit User-Agent. Forces
+`latin-1` decoding (OMIE serves ISO-8859-1). Returns `None` — never raises —
+on transport error, non-200, or empty body, logging at `WARNING`/`ERROR`.
+
+### `_parse_price_row(text, prefix) -> list[float] | None`
+
+Scan the file for the first `;`-delimited row whose first cell starts with
+`prefix` (`OMIE_PT_PREFIX` / `OMIE_ES_PREFIX` — accent-free so Latin-1
+decoding can't break the match). Decimal-comma aware; empty trailing cells
+dropped. Returns the raw field list (24 legacy or 96 fifteen-minute) or
+`None` if the row is absent.
 
 ### `_fetch_omie_window(date_ini, date_end) -> pandas.DataFrame | None`
 
-One ranged request for `[date_ini, date_end]` via
-`OMIEMarginalPriceFileImporter`. Normalises the `DATE` column to `datetime64`
-and sorts by date.
+Downloads one OMIE `.TXT` per day in `[date_ini, date_end]` (via
+`_download_omie_txt`/`_parse_price_row`) and assembles a DataFrame with
+columns `DATE`, `CONCEPT` (`PRICE_PT`/`PRICE_SP`) and `H1…HN`
+(`N` = 24 or 96). `DATE` normalised to `datetime64`, sorted by date. This
+replaces `OMIEMarginalPriceFileImporter`, whose reader hard-truncated each
+row to the first 24 fields.
 
 | Param | Type |
 |---|---|
 | `date_ini`, `date_end` | `datetime.date` |
 
 **Returns:**
-- `pandas.DataFrame` on success (both Iberian zones still present).
-- `None` when the library is missing, the request fails, or the response
-  is empty. All failure paths log at `WARNING`/`ERROR` — nothing raises.
+- `pandas.DataFrame` on success (both Iberian zones present).
+- `None` when pandas is missing or no day in the range parsed. All failure
+  paths log at `WARNING`/`ERROR` — nothing raises.
 
 ### `_extract_day(df_pt, target_date) -> list[float] | None`
 
 Pull one day's 96-slot vector out of an already-filtered (`PRICE_PT`)
-DataFrame. Sorts hour columns `H1…H25` numerically (so `H10` doesn't come
+DataFrame. Sorts hour columns `H1…H96` numerically (so `H10` doesn't come
 before `H2`) and delegates to `_hourly_to_96_slots`.
 
 **Returns `None` when:**

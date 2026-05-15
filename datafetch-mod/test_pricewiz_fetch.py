@@ -198,6 +198,24 @@ class TestOMIEExpansion(unittest.TestCase):
         self.assertIsNone(pw._hourly_to_96_slots([]))
         self.assertIsNone(pw._hourly_to_96_slots([None, float("nan")]))
 
+    def test_96_input_is_passed_through_one_to_one(self):
+        """15-minute OMIE data (96 values) must NOT be quadruplicated."""
+        prices = [float(i) for i in range(96)]
+        out = pw._hourly_to_96_slots(prices)
+        self.assertEqual(out, prices)                       # 1:1, unchanged
+        # Regression guard: the old code turned this into [0,0,0,0,1,1,1,1,…]
+        self.assertNotEqual(out[0:4], [0.0] * 4)
+
+    def test_15min_dst_days_padded_and_truncated(self):
+        # Spring-forward 15-min day: 92 values → pad to 96 (no ×4).
+        out = pw._hourly_to_96_slots([float(i) for i in range(92)])
+        self.assertEqual(len(out), 96)
+        self.assertEqual(out[:92], [float(i) for i in range(92)])
+        self.assertEqual(out[-1], 91.0)
+        # Fall-back 15-min day: 100 values → truncate to 96 (no ×4).
+        out = pw._hourly_to_96_slots([float(i) for i in range(100)])
+        self.assertEqual(out, [float(i) for i in range(96)])
+
 
 # --------------------------------------------------------------------------
 # Config
@@ -464,6 +482,90 @@ class TestCompany(unittest.TestCase):
             data = json.loads((Path(d) / "comp.data").read_text())
             pw.validate_company_dataset(data)
             self.assertEqual(len(data), 5)
+
+
+# --------------------------------------------------------------------------
+# OMIE raw-file parser  (15-minute market regression)
+# --------------------------------------------------------------------------
+
+FIXTURE_16 = Path(__file__).resolve().parent / "test_data" / "omie_2026_05_16.txt"
+
+
+class TestOMIEUrl(unittest.TestCase):
+    def test_url_matches_omie_layout(self):
+        url = pw._omie_url(dt.date(2026, 5, 16))
+        self.assertTrue(url.startswith("https://www.omie.es/"))
+        self.assertTrue(
+            url.endswith("AGNO_2026/MES_05/TXT/"
+                         "INT_PBC_EV_H_1_16_05_2026_16_05_2026.TXT"),
+            url)
+
+    def test_url_zero_pads_day_and_month(self):
+        url = pw._omie_url(dt.date(2026, 1, 7))
+        self.assertIn("MES_01", url)
+        self.assertIn("INT_PBC_EV_H_1_07_01_2026_07_01_2026.TXT", url)
+
+
+class TestOMIERawParser(unittest.TestCase):
+    """Parse the real OMIE file for 2026-05-16 (15-minute market)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = FIXTURE_16.read_text(encoding="latin-1")
+        cls.pt = pw._parse_price_row(cls.text, pw.OMIE_PT_PREFIX)
+        cls.es = pw._parse_price_row(cls.text, pw.OMIE_ES_PREFIX)
+
+    def test_fixture_is_15_minute_resolution(self):
+        self.assertEqual(len(self.pt), 96)      # not 24 — quarter-hourly
+        self.assertEqual(len(self.es), 96)
+
+    def test_pt_values_match_omie_website(self):
+        # Spot-checks straight off the OMIE site for 16/05/2026 (PT).
+        self.assertAlmostEqual(self.pt[0], 86.30, places=2)    # 00:00–00:15
+        self.assertAlmostEqual(self.pt[95], 94.94, places=2)   # 23:45–24:00
+        self.assertAlmostEqual(min(self.pt), -1.00, places=2)  # negative midday
+        self.assertAlmostEqual(max(self.pt), 113.69, places=2)  # evening peak
+
+    def test_pt_and_es_diverge(self):
+        # Iberian split: PT ≠ ES in the solar hours — proves we read the
+        # Portuguese row, not the Spanish one.
+        self.assertNotEqual(self.pt, self.es)
+
+    def test_missing_label_returns_none(self):
+        self.assertIsNone(pw._parse_price_row(self.text, "No such row"))
+
+    def test_end_to_end_no_quadruplication(self):
+        """The bug your forecast-mod colleagues hit: 96 real values must
+        survive to omie.data 1:1, not become 24 smeared ×4."""
+        slots = pw._hourly_to_96_slots(self.pt)
+        self.assertEqual(slots, self.pt)
+        # First hour really varies quarter-to-quarter (was [86.3]*4 when broken)
+        self.assertEqual(slots[0:4], [86.30, 84.50, 71.94, 68.78])
+        # Old bug produced a flat ~70 €/MWh day; real day swings negative.
+        self.assertLess(min(slots), 0.0)
+        self.assertGreater(max(slots), 110.0)
+
+
+class TestFetchOmieWindowParsing(unittest.TestCase):
+    """_fetch_omie_window with the network call stubbed by the fixture."""
+
+    def test_window_dataframe_has_96_hour_columns(self):
+        text = FIXTURE_16.read_text(encoding="latin-1")
+        with patch.object(pw, "_download_omie_txt", return_value=text):
+            df = pw._fetch_omie_window(dt.date(2026, 5, 16), dt.date(2026, 5, 16))
+        self.assertIsNotNone(df)
+        df_pt = df[df["CONCEPT"] == "PRICE_PT"]
+        self.assertEqual(len(df_pt), 1)
+        self.assertIn("H96", df.columns)        # 96 quarter-hour columns
+        day = pw._extract_day(df_pt, dt.date(2026, 5, 16))
+        self.assertEqual(len(day), 96)
+        self.assertAlmostEqual(day[0], 86.30, places=2)
+        self.assertAlmostEqual(day[95], 94.94, places=2)
+
+    def test_no_data_returns_none(self):
+        with patch.object(pw, "_download_omie_txt", return_value=None):
+            df = pw._fetch_omie_window(dt.date(2026, 5, 16), dt.date(2026, 5, 16))
+        self.assertIsNone(df)
 
 
 if __name__ == "__main__":
