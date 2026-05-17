@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from models.payload import BarChartEntry
-from views.components.top_bar import BatteryIcon, WifiIcon
+from views.components.top_bar import WifiIcon
 
 
 class RangeDropdown(QWidget):
@@ -431,7 +431,7 @@ class TimeSeriesWindow(QWidget):
                 self.setStyleSheet("background-color: black;")
 
                 main_layout = QVBoxLayout()
-                main_layout.setContentsMargins(18, 16, 18, 16)
+                main_layout.setContentsMargins(16, 14, 16, 14)
                 main_layout.setSpacing(0)
                 self.setLayout(main_layout)
 
@@ -460,17 +460,12 @@ class TimeSeriesWindow(QWidget):
         def _build_top_bar(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
                 layout.setContentsMargins(4, 0, 4, 0)
-                layout.setSpacing(10)
+                layout.setSpacing(0)
 
                 self.wifi_icon = WifiIcon()
-                self.battery_icon = BatteryIcon()
 
                 layout.addWidget(
                         self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addWidget(
-                        self.battery_icon,
                         alignment=Qt.AlignLeft | Qt.AlignTop,
                 )
                 layout.addStretch()

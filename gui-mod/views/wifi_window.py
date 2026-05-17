@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
         QPushButton,
 )
 
-from views.components.top_bar import WifiIcon, BatteryIcon
+from views.components.top_bar import WifiIcon
 from services.system_actions import SystemActions
 
 
@@ -97,18 +97,13 @@ class WifiWindow(QWidget):
 
         def _build_top_bar(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
-                layout.setContentsMargins(0, 0, 0, 0)
-                layout.setSpacing(8)
+                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setSpacing(0)
 
                 self.wifi_icon = WifiIcon()
-                self.battery_icon = BatteryIcon()
 
                 layout.addWidget(
                         self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addWidget(
-                        self.battery_icon,
                         alignment=Qt.AlignLeft | Qt.AlignTop,
                 )
                 layout.addStretch()
@@ -167,3 +162,5 @@ class WifiWindow(QWidget):
                         )
                 else:
                         self.ssid_label.setText("Not connected")
+
+                self.wifi_icon.refresh_status()

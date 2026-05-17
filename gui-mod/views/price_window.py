@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
         QWidget,
 )
 
-from views.components.top_bar import WifiIcon, BatteryIcon
+from views.components.top_bar import WifiIcon
 
 
 class PriceWindow(QWidget):
@@ -49,10 +49,9 @@ class PriceWindow(QWidget):
         def _build_top_bar(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
                 layout.setContentsMargins(4, 0, 4, 0)
-                layout.setSpacing(8)
+                layout.setSpacing(0)
 
                 self.wifi_icon = WifiIcon()
-                self.battery_icon = BatteryIcon()
 
                 self.settings_button = QPushButton("⚙")
                 self.settings_button.setCursor(Qt.PointingHandCursor)
@@ -75,10 +74,6 @@ class PriceWindow(QWidget):
 
                 layout.addWidget(
                         self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addWidget(
-                        self.battery_icon,
                         alignment=Qt.AlignLeft | Qt.AlignTop,
                 )
                 layout.addStretch()

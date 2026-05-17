@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
         QLineEdit,
 )
 
-from views.components.top_bar import WifiIcon, BatteryIcon
+from views.components.top_bar import WifiIcon
 from services.system_actions import SystemActions
 
 
@@ -237,7 +237,7 @@ class EnergyProfileWindow(QWidget):
                 self.setStyleSheet("background-color: black;")
 
                 main_layout = QVBoxLayout()
-                main_layout.setContentsMargins(16, 14, 16, 16)
+                main_layout.setContentsMargins(16, 14, 16, 14)
                 main_layout.setSpacing(10)
                 self.setLayout(main_layout)
 
@@ -272,18 +272,13 @@ class EnergyProfileWindow(QWidget):
 
         def _build_top_bar(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
-                layout.setContentsMargins(0, 0, 0, 0)
-                layout.setSpacing(8)
+                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setSpacing(0)
 
                 self.wifi_icon = WifiIcon()
-                self.battery_icon = BatteryIcon()
 
                 layout.addWidget(
                         self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addWidget(
-                        self.battery_icon,
                         alignment=Qt.AlignLeft | Qt.AlignTop,
                 )
                 layout.addStretch()
@@ -639,7 +634,7 @@ class EnergyProfileWindow(QWidget):
                 if self.keyboard_process is None:
                         try:
                                 self.keyboard_process = subprocess.Popen(
-                                        ["matchbox-keyboard"]
+                                        ["squeekboard"]
                                 )
                         except FileNotFoundError:
                                 pass
