@@ -164,3 +164,23 @@ class SystemActions:
 
                 except Exception:
                         return ""
+        
+        def open_wifi_settings(self) -> bool:
+                commands = [
+                        ["nm-connection-editor"],
+                        ["lxpanelctl", "menu"],
+                ]
+
+                for command in commands:
+                        try:
+                                subprocess.Popen(command)
+                                return True
+
+                        except FileNotFoundError:
+                                continue
+
+                        except Exception as exc:
+                                print(f"Wi-Fi settings error: {exc}")
+                                continue
+
+                return False

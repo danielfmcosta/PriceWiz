@@ -65,6 +65,17 @@ class WifiWindow(QWidget):
                         alignment=Qt.AlignHCenter,
                 )
 
+                self.wifi_settings_button = self._create_menu_button(
+                        "Open Wi-Fi Settings"
+                )
+                self.wifi_settings_button.clicked.connect(
+                        self._open_wifi_settings
+                )
+                main_layout.addWidget(
+                        self.wifi_settings_button,
+                        alignment=Qt.AlignHCenter,
+                )
+
                 self.refresh_button = self._create_menu_button(
                         "Refresh Status"
                 )
@@ -132,6 +143,12 @@ class WifiWindow(QWidget):
         def _toggle_wifi(self) -> None:
                 self.system_actions.toggle_wifi()
                 self.refresh_wifi_status()
+
+        def _open_wifi_settings(self) -> None:
+                opened = self.system_actions.open_wifi_settings()
+
+                if not opened:
+                        print("Could not open Wi-Fi settings.")
 
         def refresh_wifi_status(self) -> None:
                 wifi_enabled = self.system_actions.is_wifi_enabled()
