@@ -143,7 +143,21 @@ class WifiWindow(QWidget):
 
         def _open_wifi_settings(self) -> None:
                 self.wifi_settings_window = WifiSettingsWindow()
+
+                self.wifi_settings_window.setParent(self.window())
+                self.wifi_settings_window.setWindowFlags(Qt.Window)
+
+                self.wifi_settings_window.move(
+                        (
+                                self.window().width()
+                                - self.wifi_settings_window.width()
+                        )
+                        // 2,
+                        35,
+                )
+
                 self.wifi_settings_window.show()
+                self.wifi_settings_window.raise_()
 
         def refresh_wifi_status(self) -> None:
                 wifi_enabled = self.system_actions.is_wifi_enabled()

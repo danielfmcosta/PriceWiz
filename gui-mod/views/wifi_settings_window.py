@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
         QLineEdit,
 )
 
+
 class WifiSettingsWindow(QWidget):
         def __init__(self) -> None:
                 super().__init__()
@@ -21,7 +22,6 @@ class WifiSettingsWindow(QWidget):
 
                 self.setWindowTitle("Wi-Fi Settings")
                 self.setFixedSize(520, 420)
-                self.setWindowModality(Qt.ApplicationModal)
                 self.setStyleSheet("background-color: black;")
 
                 self._setup_ui()
@@ -182,8 +182,8 @@ class WifiSettingsWindow(QWidget):
 
                         self.status_label.setText("Select a network")
 
-                except Exception as exc:
-                        self.status_label.setText(f"Scan error: {exc}")
+                except Exception:
+                        self.status_label.setText("Failed to scan networks")
 
         def _on_network_selected(self, item: QListWidgetItem) -> None:
                 self.selected_ssid = item.data(Qt.UserRole)
@@ -222,18 +222,12 @@ class WifiSettingsWindow(QWidget):
                         )
 
                         if result.returncode == 0:
-                                self.status_label.setText(
-                                        f"Connected to {self.selected_ssid}"
-                                )
-                                self.close_virtual_keyboard()
+                                self.status_label.setText("Connected")
                         else:
-                                error_text = result.stderr.strip()
-                                self.status_label.setText(
-                                        error_text or "Connection failed"
-                                )
+                                self.status_label.setText("Failed to connect")
 
-                except Exception as exc:
-                        self.status_label.setText(f"Connection error: {exc}")
+                except Exception:
+                        self.status_label.setText("Failed to connect")
 
         def open_virtual_keyboard(self) -> None:
                 try:
@@ -254,6 +248,7 @@ class WifiSettingsWindow(QWidget):
         def mousePressEvent(self, event) -> None:
                 if self.password_input.hasFocus():
                         self.password_input.clearFocus()
+
                 super().mousePressEvent(event)
 
         def closeEvent(self, event) -> None:
