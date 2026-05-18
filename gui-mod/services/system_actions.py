@@ -173,6 +173,7 @@ class SystemActions:
 
                 for command in commands:
                         try:
+                                subprocess.Popen(["squeekboard"])
                                 subprocess.Popen(command)
                                 return True
 
