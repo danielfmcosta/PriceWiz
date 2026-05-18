@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 )
 
 from views.components.top_bar import WifiIcon
-from views.wifi_settings_window import WifiSettingsWindow
 from services.system_actions import SystemActions
 
 
@@ -18,7 +17,6 @@ class WifiWindow(QWidget):
                 super().__init__()
 
                 self.system_actions = system_actions
-                self.wifi_settings_window = None
 
                 self.setMinimumSize(320, 240)
                 self.setObjectName("wifiWindow")
