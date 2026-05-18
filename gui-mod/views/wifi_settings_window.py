@@ -23,6 +23,7 @@ class WifiSettingsWindow(QWidget):
 
                 self.setWindowTitle("Wi-Fi Settings")
                 self.setFixedSize(520, 420)
+                self.setWindowModality(Qt.ApplicationModal)
                 self.setStyleSheet("background-color: black;")
 
                 self._setup_ui()
@@ -77,6 +78,7 @@ class WifiSettingsWindow(QWidget):
                         }
                         """
                 )
+                self.password_input.hide()
 
                 self.password_input.focusInEvent = self._password_focus_in
                 self.password_input.focusOutEvent = self._password_focus_out
@@ -94,15 +96,12 @@ class WifiSettingsWindow(QWidget):
                 button_row = QHBoxLayout()
                 button_row.setSpacing(12)
 
-                self.refresh_button = self._create_button("Refresh")
                 self.connect_button = self._create_button("Connect")
                 self.close_button = self._create_button("Close")
 
-                self.refresh_button.clicked.connect(self.refresh_networks)
                 self.connect_button.clicked.connect(self.connect_to_network)
                 self.close_button.clicked.connect(self.close)
 
-                button_row.addWidget(self.refresh_button)
                 button_row.addWidget(self.connect_button)
                 button_row.addWidget(self.close_button)
 
@@ -185,6 +184,11 @@ class WifiSettingsWindow(QWidget):
 
         def _on_network_selected(self, item: QListWidgetItem) -> None:
                 self.selected_ssid = item.data(Qt.UserRole)
+
+                self.network_list.hide()
+                self.password_input.show()
+                self.password_input.setFocus()
+
                 self.status_label.setText(f"Selected: {self.selected_ssid}")
 
         def connect_to_network(self) -> None:
