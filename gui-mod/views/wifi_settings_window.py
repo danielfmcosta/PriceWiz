@@ -242,19 +242,13 @@ class WifiSettingsWindow(QWidget):
                         pass
 
         def close_virtual_keyboard(self) -> None:
-                subprocess.run(
-                        ["pkill", "-f", "squeekboard"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                )
+                pass
 
         def _password_focus_in(self, event) -> None:
                 self.open_virtual_keyboard()
                 QLineEdit.focusInEvent(self.password_input, event)
 
         def _password_focus_out(self, event) -> None:
-                self.close_virtual_keyboard()
                 QLineEdit.focusOutEvent(self.password_input, event)
 
         def mousePressEvent(self, event) -> None:
