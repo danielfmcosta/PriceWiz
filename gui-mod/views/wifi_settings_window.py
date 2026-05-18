@@ -13,12 +13,10 @@ from PySide6.QtWidgets import (
         QLineEdit,
 )
 
-
 class WifiSettingsWindow(QWidget):
         def __init__(self) -> None:
                 super().__init__()
 
-                self.keyboard_process = None
                 self.selected_ssid = ""
 
                 self.setWindowTitle("Wi-Fi Settings")
@@ -170,8 +168,13 @@ class WifiSettingsWindow(QWidget):
 
                                 seen_ssids.add(ssid)
 
-                                security_text = "Open" if not security else "Secured"
-                                item_text = f"{ssid}   ({signal}%)   {security_text}"
+                                security_text = (
+                                        "Open" if not security else "Secured"
+                                )
+                                item_text = (
+                                        f"{ssid}   ({signal}%)   "
+                                        f"{security_text}"
+                                )
 
                                 item = QListWidgetItem(item_text)
                                 item.setData(Qt.UserRole, ssid)
@@ -197,7 +200,6 @@ class WifiSettingsWindow(QWidget):
                         return
 
                 password = self.password_input.text().strip()
-
                 self.status_label.setText("Connecting...")
 
                 command = [
@@ -234,18 +236,18 @@ class WifiSettingsWindow(QWidget):
                         self.status_label.setText(f"Connection error: {exc}")
 
         def open_virtual_keyboard(self) -> None:
-                if self.keyboard_process is None:
-                        try:
-                                self.keyboard_process = subprocess.Popen(
-                                        ["squeekboard"]
-                                )
-                        except FileNotFoundError:
-                                self.keyboard_process = None
+                try:
+                        subprocess.Popen(["squeekboard"])
+                except FileNotFoundError:
+                        pass
 
         def close_virtual_keyboard(self) -> None:
-                if self.keyboard_process:
-                        self.keyboard_process.terminate()
-                        self.keyboard_process = None
+                subprocess.run(
+                        ["pkill", "-f", "squeekboard"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                )
 
         def _password_focus_in(self, event) -> None:
                 self.open_virtual_keyboard()
@@ -254,6 +256,11 @@ class WifiSettingsWindow(QWidget):
         def _password_focus_out(self, event) -> None:
                 self.close_virtual_keyboard()
                 QLineEdit.focusOutEvent(self.password_input, event)
+
+        def mousePressEvent(self, event) -> None:
+                if self.password_input.hasFocus():
+                        self.password_input.clearFocus()
+                super().mousePressEvent(event)
 
         def closeEvent(self, event) -> None:
                 self.close_virtual_keyboard()
