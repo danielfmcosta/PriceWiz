@@ -161,6 +161,6 @@ class WifiWindow(QWidget):
                                 f"Connected to: {current_ssid}"
                         )
                 else:
-                        self.ssid_label.setText("Not connected")
+                        self.ssid_label.setText("")
 
                 self.wifi_icon.refresh_status()
