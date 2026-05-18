@@ -286,7 +286,7 @@ class ForecastBarChart(QWidget):
         def _map_bar_color(color_name: str) -> str:
                 color_map = {
                         "green": "#39d07a",
-                        "yellow": "#e0b81f",
+                        "yellow": "#f1c40f",
                         "red": "#ef5a4c",
                         "blue": "#4a90e2",
                 }
@@ -464,15 +464,32 @@ class TimeSeriesWindow(QWidget):
 
                 self.wifi_icon = WifiIcon()
 
+                self.settings_button = QPushButton("⚙")
+                self.settings_button.setCursor(Qt.PointingHandCursor)
+                self.settings_button.setFlat(True)
+                self.settings_button.setStyleSheet(
+                        """
+                        QPushButton {
+                                color: white;
+                                background: transparent;
+                                border: none;
+                                font-size: 26px;
+                                padding: 0px;
+                        }
+                        QPushButton:hover {
+                                color: #dddddd;
+                        }
+                        """
+                )
+                self.settings_button.setFixedSize(34, 34)
+
                 layout.addWidget(
                         self.wifi_icon,
                         alignment=Qt.AlignLeft | Qt.AlignTop,
                 )
                 layout.addStretch()
-
-                self.range_dropdown = RangeDropdown()
                 layout.addWidget(
-                        self.range_dropdown,
+                        self.settings_button,
                         alignment=Qt.AlignRight | Qt.AlignTop,
                 )
 
@@ -488,9 +505,25 @@ class TimeSeriesWindow(QWidget):
                 )
                 self.title_label.setFont(QFont("Arial", 28))
 
+                self.range_dropdown = RangeDropdown()
+                self.range_dropdown.setFixedWidth(96)
+
+                left_spacer = QWidget()
+                left_spacer.setFixedWidth(96)
+
+                layout.addWidget(left_spacer)
+
                 layout.addStretch()
-                layout.addWidget(self.title_label)
+                layout.addWidget(
+                        self.title_label,
+                        alignment=Qt.AlignCenter,
+                )
                 layout.addStretch()
+
+                layout.addWidget(
+                        self.range_dropdown,
+                        alignment=Qt.AlignRight | Qt.AlignVCenter,
+                )
 
                 return layout
 
@@ -552,10 +585,10 @@ class TimeSeriesWindow(QWidget):
 
         def _update_labels(self, range_text: str) -> None:
                 if range_text == "6h":
-                        self.title_label.setText("Price 6h Forecast")
+                        self.title_label.setText("Next 6h Price")
                 elif range_text == "12h":
-                        self.title_label.setText("Price 12h Forecast")
+                        self.title_label.setText("Next 12h Price")
                 elif range_text == "18h":
-                        self.title_label.setText("Price 18h Forecast")
+                        self.title_label.setText("Next 18h Price")
                 else:
-                        self.title_label.setText("Price 24h Forecast")
+                        self.title_label.setText("Next 24h Price")

@@ -53,7 +53,9 @@ class GUIController(QObject):
                 self.price_window.settings_button.clicked.connect(
                         self._handle_settings
                 )
-
+                self.time_series_window.settings_button.clicked.connect(
+                        self._handle_settings
+                )
                 self.time_series_window.prev_button.clicked.connect(
                         self._handle_back_to_price
                 )
