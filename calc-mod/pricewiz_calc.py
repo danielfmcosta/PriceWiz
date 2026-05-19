@@ -2,6 +2,10 @@ import os, sys, socket, json, datetime
 
 BASE_PATH = os.path.expanduser("~/.pricewiz/")
 SOCKET_PATH = os.path.join(BASE_PATH, "socket.sock")
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+ASSETS_PATH = os.path.join(SCRIPT_DIR, "..", "assets")
+
 SLOTS = 192
 RULES = {
         "CICLO-DIARIO BI": {"V": "BI-VALLEY", "NV": "BI-PEAK"},
@@ -83,6 +87,84 @@ def merge_data(omie,forecast):
         return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
+# ICON UTILS
+# =====================================================
+def weather_icon(condition, day):
+
+        c = str(condition).strip().upper()
+
+        ICONS = {
+                "clear": {
+                        "CLEAR",
+                        "SUNNY",
+                        "MOSTLY CLEAR",
+                        "MOSTLY SUNNY"
+                },
+
+                "partly_cloudy": {
+                        "PARTLY CLOUDY"
+                },
+
+                "mostly_cloudy": {
+                        "MOSTLY CLOUDY",
+                        "OVERCAST"
+                },
+
+                "showers": {
+                        "RAIN",
+                        "INTERMITTENT RAIN",
+                        "DRIZZLE"
+                },
+
+                "snow": {
+                        "SNOW",
+                        "BLOWING SNOW",
+                        "FROST"
+                },
+
+                "storms": {
+                        "THUNDERSTORM",
+                        "DAMAGING WIND"
+                },
+
+                "wind": {
+                        "WINDY",
+                        "HAZY"
+                },
+
+                "fog": {
+                        "FOG"
+                }
+        }
+
+        icon = "clear"
+
+        for name, values in ICONS.items():
+                if c in values:
+                        icon = name
+                        break
+
+        suffix = "day" if day else "night"
+
+        return os.path.join(
+                ASSETS_PATH,
+                f"{icon}_{suffix}.png"
+        )   
+
+def CO2_icon(CO2):
+        if CO2 < 150:
+                return os.path.join(
+                        ASSETS_PATH,
+                        "leaf.png")
+        if CO2 < 300:
+                return os.path.join(
+                        ASSETS_PATH,
+                        "mixed.png")
+        return os.path.join(
+                ASSETS_PATH,
+                "dirty.png")
+                        
+# =====================================================
 # COMPUTE
 # =====================================================
 
@@ -90,6 +172,14 @@ def compute(request):
         erse, omie,forecast = load_data()
         idx = min(191, max(0, time_index()))
         now = datetime.datetime.now()
+        
+        #⚠️⚠️FAKE DATA⚠️⚠️
+        curr_weather,H_weather,L_weather = [35,37,32]
+        weather = "SUNNY"
+        day = True
+        
+        CO2 = 170
+        
 
         tariff_type = request.get("tariff_type")
         tariff_period = request.get("tariff_period")
@@ -178,6 +268,8 @@ def compute(request):
                 "barchart18": chart(idx, price, colors, 18),
                 "barchart12": chart(idx, price, colors, 12),
                 "barchart6": chart(idx, price, colors, 6),
+                "weather":{"curr":curr_weather, "H":H_weather, "L":L_weather, "icon":weather_icon(weather,day)},
+                "co2":{"index":CO2,"icon":CO2_icon(CO2)}
         }
 
 # =====================================================
