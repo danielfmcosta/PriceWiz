@@ -3,11 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from PySide6.QtCore import QObject
+from PySide6.QtCore import QObject, QTimer
 
 from config import (
         SOCKET_PATH,
         SOCKET_TIMEOUT_SECONDS,
+        PRICE_POLL_INTERVAL_MS,
         USE_MOCK_DATA_IF_SOCKET_FAILS,
 )
 from models.payload import PriceWindowPayload
@@ -42,6 +43,10 @@ class GUIController(QObject):
                         socket_path=SOCKET_PATH,
                         timeout_seconds=SOCKET_TIMEOUT_SECONDS,
                 )
+
+                self.poll_timer = QTimer(self)
+                self.poll_timer.setInterval(PRICE_POLL_INTERVAL_MS)
+                self.poll_timer.timeout.connect(self._poll_backend_payload)
 
                 self._connect_ui_signals()
                 self._connect_socket_signals()
@@ -116,12 +121,32 @@ class GUIController(QObject):
 
                         success = self._request_backend_payload(payload)
 
-                        if not success and USE_MOCK_DATA_IF_SOCKET_FAILS:
+                        if success:
+                                self._start_polling()
+                        elif USE_MOCK_DATA_IF_SOCKET_FAILS:
                                 self.load_mock_payload()
 
                         return
 
                 self.load_mock_payload()
+
+        def _start_polling(self) -> None:
+                if not self.poll_timer.isActive():
+                        self.poll_timer.start()
+
+
+        def _stop_polling(self) -> None:
+                if self.poll_timer.isActive():
+                        self.poll_timer.stop()
+
+
+        def _poll_backend_payload(self) -> None:
+                payload = (
+                        self.energy_profile_window
+                        .get_energy_profile_payload()
+                )
+
+                self._request_backend_payload(payload)
 
         def _request_backend_payload(
                 self,
@@ -322,6 +347,11 @@ class GUIController(QObject):
 
                 success = self._request_backend_payload(payload)
 
+                if success:
+                        self._start_polling()
+                else:
+                        print("Failed to send payload to calc-mod")
+
                 if not success:
                         print("Failed to send payload to calc-mod")
 
@@ -330,4 +360,4 @@ class GUIController(QObject):
                 )
 
         def shutdown(self) -> None:
-                pass
+                self._stop_polling()
