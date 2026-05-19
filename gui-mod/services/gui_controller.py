@@ -188,6 +188,8 @@ class GUIController(QObject):
                         "12h": self.current_payload.barchart12,
                         "18h": self.current_payload.barchart18,
                         "24h": self.current_payload.barchart24,
+                        "48h": self.current_payload.barchart48,
+                        "72h": self.current_payload.barchart72,
                 }
 
                 bars = range_map.get(
@@ -198,6 +200,7 @@ class GUIController(QObject):
                 self.time_series_window.update_chart(
                         bars=bars,
                         range_text=self.current_forecast_range,
+                        ylim=self.current_payload.barchart_ylim,
                 )
 
                 if (
@@ -350,9 +353,6 @@ class GUIController(QObject):
                 if success:
                         self._start_polling()
                 else:
-                        print("Failed to send payload to calc-mod")
-
-                if not success:
                         print("Failed to send payload to calc-mod")
 
                 self.main_window.stack.setCurrentWidget(

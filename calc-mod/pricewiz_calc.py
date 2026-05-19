@@ -75,7 +75,22 @@ def minmax(price):
 def chart(i, arr, c, h):
         n = h * 4
         s = max(1, n // 24)
-        return [[f"{(j:=min(len(arr)-1, i+k*s))//4%24:02d}:{(j%4)*15:02d}", f"{arr[j]:.3f}", c[j]] for k in range(24)]
+
+        out = []
+
+        for k in range(24):
+                j = i + k * s
+
+                if j >= len(arr):
+                        break
+
+                out.append([
+                        f"{(j // 4) % 24:02d}:{(j % 4) * 15:02d}",
+                        f"{arr[j]:.3f}",
+                        c[j],
+                ])
+
+        return out
 
 def merge_data(omie,forecast):
         inc=omie.get("+1")
@@ -228,11 +243,15 @@ def compute(request):
         # ==========================================
         # COLORS
         # ==========================================
+        mn, mx = minmax(price)
+
         if t != "DINAMICO":
                 colors = [color_static(v, t) for v in vec]
         else:
-                mn, mx = minmax(price)
-                colors = [color_dynamic(price[i], mn, mx) for i in range(len(price))]
+                colors = [
+                        color_dynamic(price[i], mn, mx)
+                        for i in range(len(price))
+                ]
 
         # ==========================================
         # NEXT PRICE CHANGE

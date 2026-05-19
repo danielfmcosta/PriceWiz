@@ -18,6 +18,8 @@ from views.components.top_bar import WifiIcon
 class RangeDropdown(QWidget):
         currentTextChanged = Signal(str)
 
+        VALID_RANGES = {"6h", "12h", "18h", "24h", "48h", "72h"}
+
         def __init__(self) -> None:
                 super().__init__()
 
@@ -80,6 +82,8 @@ class RangeDropdown(QWidget):
                 self.action_12h = self.menu.addAction("12h")
                 self.action_18h = self.menu.addAction("18h")
                 self.action_24h = self.menu.addAction("24h")
+                self.action_48h = self.menu.addAction("48h")
+                self.action_72h = self.menu.addAction("72h")
 
                 self.action_6h.triggered.connect(
                         lambda: self.setCurrentText("6h")
@@ -93,6 +97,12 @@ class RangeDropdown(QWidget):
                 self.action_24h.triggered.connect(
                         lambda: self.setCurrentText("24h")
                 )
+                self.action_48h.triggered.connect(
+                        lambda: self.setCurrentText("48h")
+                )
+                self.action_72h.triggered.connect(
+                        lambda: self.setCurrentText("72h")
+                )
 
         def _show_menu(self) -> None:
                 popup_pos = self.button.mapToGlobal(
@@ -104,7 +114,7 @@ class RangeDropdown(QWidget):
                 return self._current_text
 
         def setCurrentText(self, text: str) -> None:
-                if text not in {"6h", "12h", "18h", "24h"}:
+                if text not in self.VALID_RANGES:
                         return
 
                 if text == self._current_text:
@@ -149,10 +159,17 @@ class ForecastBarChart(QWidget):
                 super().__init__()
 
                 self._bars: list[BarChartEntry] = []
+                self._ylim: list[float] = [0.0, 1.0]
                 self.setFixedSize(740, 320)
 
         def set_bars(self, bars: list[BarChartEntry]) -> None:
                 self._bars = bars[: self.BAR_COUNT]
+                self.update()
+
+        def set_ylim(self, ylim: list[float]) -> None:
+                if len(ylim) == 2:
+                        self._ylim = [float(ylim[0]), float(ylim[1])]
+
                 self.update()
 
         def paintEvent(self, event) -> None:
@@ -180,27 +197,18 @@ class ForecastBarChart(QWidget):
                         except ValueError:
                                 real_values.append(0.0)
 
-                max_value = max(real_values) if real_values else 1.0
+                min_value = self._ylim[0]
+                max_value = self._ylim[1]
 
-                if max_value <= 0:
-                        max_value = 1.0
+                if max_value <= min_value:
+                        max_value = min_value + 1.0
+
+                value_range = max_value - min_value
 
                 slot_count = self.BAR_COUNT
                 slot_width = chart_width / slot_count
                 bar_width = min(34.0, slot_width * 0.82)
                 base_y = top_margin + chart_height
-
-                first_bar_value = real_values[0] if real_values else 0.0
-                first_bar_normalized = (
-                        first_bar_value / max_value
-                        if max_value > 0
-                        else 0.0
-                )
-                first_bar_height = max(
-                        26.0,
-                        chart_height * first_bar_normalized * 0.94,
-                )
-                first_bar_top_y = base_y - first_bar_height
 
                 first_bar_x = (
                         left_margin
@@ -214,14 +222,10 @@ class ForecastBarChart(QWidget):
                 painter.setFont(QFont("Arial", 15))
 
                 baseline_y = int(base_y)
-                top_label_y = int(first_bar_top_y + 6)
+                top_label_y = int(top_margin + 6)
 
-                painter.drawText(label_x, baseline_y, "0.000")
-                painter.drawText(
-                        label_x,
-                        top_label_y,
-                        f"{first_bar_value:.3f}",
-                )
+                painter.drawText(label_x, baseline_y, f"{min_value:.3f}")
+                painter.drawText(label_x, top_label_y, f"{max_value:.3f}")
 
                 for index in range(slot_count):
                         x = (
@@ -236,13 +240,16 @@ class ForecastBarChart(QWidget):
                                 try:
                                         value = float(bar.value)
                                 except ValueError:
-                                        value = 0.0
+                                        value = min_value
 
                                 normalized = (
-                                        value / max_value
-                                        if max_value > 0
-                                        else 0.0
+                                        (value - min_value) / value_range
                                 )
+                                normalized = max(
+                                        0.0,
+                                        min(1.0, normalized),
+                                )
+
                                 bar_height = max(
                                         26.0,
                                         chart_height * normalized * 0.94,
@@ -346,6 +353,32 @@ class TimeAxisRow(QWidget):
 
                 return minute_part == "00"
 
+        def _should_draw_label(
+                self,
+                index: int,
+                timestamp_label: str,
+        ) -> bool:
+                if (
+                        self._range_text == "6h"
+                        and not self._is_full_hour_timestamp(timestamp_label)
+                ):
+                        return False
+
+                if self._range_text in {"12h", "18h", "24h"}:
+                        hour_key = self._hour_key_from_timestamp(timestamp_label)
+
+                        try:
+                                hour_int = int(hour_key)
+                        except ValueError:
+                                return False
+
+                        return hour_int % 2 == 0
+
+                if self._range_text in {"48h", "72h"}:
+                        return index % 2 == 0
+
+                return True
+
         def paintEvent(self, event) -> None:
                 super().paintEvent(event)
 
@@ -369,47 +402,41 @@ class TimeAxisRow(QWidget):
                                 continue
 
                         timestamp_label = self._bars[index].timestamp_label
-                        current_hour_key = self._hour_key_from_timestamp(
-                                timestamp_label
-                        )
 
-                        if (
-                                self._range_text == "6h"
-                                and not self._is_full_hour_timestamp(
-                                        timestamp_label
-                                )
-                        ):
+                        if not self._should_draw_label(index, timestamp_label):
                                 continue
 
-                        try:
-                                current_hour_int = int(current_hour_key)
-                        except ValueError:
-                                continue
-
-                        if (
-                                self._range_text in {"12h", "18h", "24h"}
-                                and current_hour_int % 2 != 0
-                        ):
-                                continue
-
-                        if current_hour_key == previous_hour_key:
-                                continue
-
-                        previous_hour_key = current_hour_key
                         display_label = self._hour_label_from_timestamp(
                                 timestamp_label
                         )
 
-                        label_width = slot_width * 2.2
+                        current_hour_key = self._hour_key_from_timestamp(
+                                timestamp_label
+                        )
 
-                        text_rect = QRectF(
+                        if self._range_text in {"6h", "12h", "18h", "24h"}:
+                                if current_hour_key == previous_hour_key:
+                                        continue
+
+                                previous_hour_key = current_hour_key
+
+                        label_width = slot_width * 2.4
+
+                        x = (
                                 left_margin
                                 + index * slot_width
-                                - (label_width - slot_width) / 2,
+                                - (label_width - slot_width) / 2
+                        )
+
+                        x = max(0, min(x, self.width() - label_width))
+
+                        text_rect = QRectF(
+                                x,
                                 0,
                                 label_width,
                                 self.height(),
                         )
+
                         painter.drawText(
                                 text_rect,
                                 Qt.AlignHCenter | Qt.AlignTop,
@@ -499,7 +526,7 @@ class TimeSeriesWindow(QWidget):
                 layout = QHBoxLayout()
                 layout.setContentsMargins(0, 0, 0, 0)
 
-                self.title_label = QLabel("Price 24h Forecast")
+                self.title_label = QLabel("Next 24h Price")
                 self.title_label.setStyleSheet(
                         "color: white; background: transparent;"
                 )
@@ -577,7 +604,9 @@ class TimeSeriesWindow(QWidget):
                 self,
                 bars: list[BarChartEntry],
                 range_text: str,
+                ylim: list[float],
         ) -> None:
+                self.chart_widget.set_ylim(ylim)
                 self.chart_widget.set_bars(bars)
                 self.time_axis.set_bars(bars)
                 self.time_axis.set_range(range_text)
@@ -590,5 +619,9 @@ class TimeSeriesWindow(QWidget):
                         self.title_label.setText("Next 12h Price")
                 elif range_text == "18h":
                         self.title_label.setText("Next 18h Price")
-                else:
+                elif range_text == "24h":
                         self.title_label.setText("Next 24h Price")
+                elif range_text == "48h":
+                        self.title_label.setText("Next 48h Price")
+                elif range_text == "72h":
+                        self.title_label.setText("Next 72h Price")
