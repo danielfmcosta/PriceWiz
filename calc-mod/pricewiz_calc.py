@@ -213,13 +213,10 @@ def compute(request):
         # ==========================================
         if t != "DINAMICO":
                 base = erse.get(t, {})
-
-                nxt = now + datetime.timedelta(days=1)
-
-                vec = (
-                        base.get(season(now), {}).get(day_type(now), ["V"] * 96) +
-                        base.get(season(nxt), {}).get(day_type(nxt), ["V"] * 96)
-                )
+                vec = []
+                for offset in range(0,5):
+                        nxt = now + datetime.timedelta(days=offset)
+                        vec = vec +  base.get(season(nxt), {}).get(day_type(nxt), ["V"] * 96)   
 
                 if t == "SIMPLE":
                         vec = ["S"] * SLOTS
@@ -244,7 +241,6 @@ def compute(request):
         # COLORS
         # ==========================================
         mn, mx = minmax(price)
-
         if t != "DINAMICO":
                 colors = [color_static(v, t) for v in vec]
         else:
@@ -267,7 +263,6 @@ def compute(request):
 
                         nxt_time = f"{(i//4)%24:02d}:{(i%4)*15:02d}"
                         break
-
         # ==========================================
         # OUTPUT
         # ==========================================
