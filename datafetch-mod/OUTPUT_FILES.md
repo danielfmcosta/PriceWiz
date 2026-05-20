@@ -1,0 +1,49 @@
+# Output files of `pricewiz_fetch.py`
+
+All files are written atomically to `~/.pricewiz/` (configurable via
+`output_folder` in `config.json`). Filenames below are the defaults; each
+can be overridden through the matching `<section>.output_file` key.
+
+| File | Source | Cadence | Format | Notes |
+|------|--------|---------|--------|-------|
+| `erse.data` | Built-in `ERSE_SCHEDULES` table | Static (rebuilt each run) | `dict` keyed by cycle / season / day → 96-slot `V/NV/C/P` vector | Quarter-hour ERSE tariff matrix. |
+| `comp.data` | Built-in `COMPANY_BASE_RATES` | Static (rebuilt each run) | `dict` keyed by supplier → `dict` of 6 cycle rates (4-decimal strings, EUR/kWh) | Per-supplier reference tariffs. |
+| `omie.data` | OMIE day-ahead market files | Daily | `dict` keyed `"-5"`..`"+1"` → 96-slot price vector (EUR/MWh) | Rolling 7-day window; D+1 zero-filled before OMIE publishes. |
+| `weather.data` | Open-Meteo forecast | Daily | 3-entry array; each `[curr_temp, max_temp, min_temp, weather_type]` | WMO weather codes mapped to enum (`clear`, `partly_cloudy`, `rain`, ...). |
+| `irradiance.data` | Solcast forecast | Daily | `dict` with `days["0"|"+1"|"+2"]` → `{ghi, dni, air_temp}` (each 96-slot, 15-min) | **Only written when `SOLCAST_API_KEY` is set.** `ghi`/`dni` in W/m², `air_temp` in °C, `null` for uncovered slots. |
+| `future_eolic.data` | ENTSO-E A71/B18+B19 | Daily | Flat array, one MW value per hour | Length = `entsoe.future_hours` (default 24). |
+| `future_solar.data` | ENTSO-E A71/B16 | Daily | Flat array, one MW value per hour | Length = `entsoe.future_hours` (default 24). |
+| `past_<type>.data` | ENTSO-E A75 actual generation | Opt-in (`--include-past`) | Flat array, one MW value per hour over `past_days` (default 365) | Always emits `past_eolic.data`, `past_solar.data`, `past_hydric.data`, `past_coal.data`; other PSR categories (`gas`, `nuclear`, `biomass`, ...) only when reported. |
+
+## Day-offset keys
+
+`omie.data` and `irradiance.data` share the same offset convention so
+downstream code can stitch a 72-hour series with the same idiom:
+
+- `"-5"`..`"-1"` — past days (`omie.data` only)
+- `"0"`   — today (local time)
+- `"+1"`  — tomorrow
+- `"+2"`  — day after tomorrow (`irradiance.data` only)
+
+## Slot indexing
+
+96-slot vectors are indexed by local time: `slot = hour * 4 + minute // 15`.
+Slot 0 = 00:00, slot 48 = 12:00, slot 95 = 23:45.
+
+## Credentials
+
+| File | Required env var | Behaviour if missing |
+|------|------------------|----------------------|
+| `irradiance.data` | `SOLCAST_API_KEY` | Skipped silently in default runs; logged warning. |
+| `future_*.data`, `past_*.data` | `ENTSOE_API_KEY` | Writer fails; run exits non-zero. |
+
+## CLI selectors
+
+Run all writers (default): `python pricewiz_fetch.py`
+
+Single writer:
+`--erse-only`, `--omie-only`, `--company-only`, `--weather-only`,
+`--irradiance-only`, `--entsoe-future-only`, `--entsoe-past-only`.
+
+Opt-in to the heavy past-year ENTSO-E fetch:
+`python pricewiz_fetch.py --include-past`.
