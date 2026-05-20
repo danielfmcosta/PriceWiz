@@ -10,7 +10,7 @@ can be overridden through the matching `<section>.output_file` key.
 | `comp.data` | Built-in `COMPANY_BASE_RATES` | Static (rebuilt each run) | `dict` keyed by supplier → `dict` of 6 cycle rates (4-decimal strings, EUR/kWh) | Per-supplier reference tariffs. |
 | `omie.data` | OMIE day-ahead market files | Daily | `dict` keyed `"-5"`..`"+1"` → 96-slot price vector (EUR/MWh) | Rolling 7-day window; D+1 zero-filled before OMIE publishes. |
 | `weather.data` | Open-Meteo forecast | Daily | 3-entry array; each `[curr_temp, max_temp, min_temp, weather_type]` | WMO weather codes mapped to enum (`clear`, `partly_cloudy`, `rain`, ...). |
-| `irradiance.data` | Solcast forecast | Daily | `dict` with `days["0"|"+1"|"+2"]` → `{ghi, dni, air_temp}` (each 96-slot, 15-min) | **Only written when `SOLCAST_API_KEY` is set.** `ghi`/`dni` in W/m², `air_temp` in °C, `null` for uncovered slots. |
+| `irradiance.data` | Open-Meteo `minutely_15` (shortwave + DNI + temperature_2m) | Daily | `dict` with `days["0"|"+1"|"+2"]` → `{ghi, dni, air_temp}` (each 96-slot, 15-min) | Keyless. `ghi`/`dni` in W/m², `air_temp` in °C, `null` for uncovered slots. |
 | `co2.data` | Electricity Maps `carbon-intensity/latest` | Per run (5-min cadence in production) | `dict` with `zones[<code>]` → `{carbon_intensity, data_time, is_estimated}` or `null` if that zone's fetch failed | **Only written when `ELECTRICITYMAPS_API_KEY` is set.** `carbon_intensity` in gCO₂eq/kWh (lifecycle). Default zones: `PT`, `ES`. |
 | `future_eolic.data` | ENTSO-E A71/B18+B19 | Daily | Flat array, one MW value per hour | Length = `entsoe.future_hours` (default 24). |
 | `future_solar.data` | ENTSO-E A71/B16 | Daily | Flat array, one MW value per hour | Length = `entsoe.future_hours` (default 24). |
@@ -35,9 +35,11 @@ Slot 0 = 00:00, slot 48 = 12:00, slot 95 = 23:45.
 
 | File | Required env var | Behaviour if missing |
 |------|------------------|----------------------|
-| `irradiance.data` | `SOLCAST_API_KEY` | Skipped silently in default runs; logged warning. |
 | `co2.data` | `ELECTRICITYMAPS_API_KEY` | Skipped silently in default runs; logged warning. |
 | `future_*.data`, `past_*.data` | `ENTSOE_API_KEY` | Writer fails; run exits non-zero. |
+
+`weather.data` and `irradiance.data` both come from Open-Meteo's free
+forecast endpoint and require no credentials.
 
 ## CLI selectors
 

@@ -11,13 +11,10 @@
     "output_file": "comp.data"
   },
   "weather": {
-    "output_file": "weather.data",
-    "solcast_api_key_env": "SOLCAST_API_KEY",
-    "fallback_provider": "open-meteo"
+    "output_file": "weather.data"
   },
   "irradiance": {
-    "output_file": "irradiance.data",
-    "horizon_hours": 72
+    "output_file": "irradiance.data"
   },
   "co2": {
     "output_file": "co2.data",

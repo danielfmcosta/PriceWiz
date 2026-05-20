@@ -14,8 +14,8 @@ Populates ~/.pricewiz/ with the following files:
   comp.data           Per-supplier reference tariffs by cycle.
   weather.data        Three-day weather forecast (curr/max/min temp + type).
   irradiance.data     Three-day GHI/DNI/air_temp at 15-min resolution from
-                      Solcast (96 slots per day, keyed "0"/"+1"/"+2"). Only
-                      written when SOLCAST_API_KEY is set.
+                      Open-Meteo's `minutely_15` block (96 slots per day,
+                      keyed "0"/"+1"/"+2"). Keyless.
   co2.data            Latest grid carbon intensity (gCO2eq/kWh) per zone from
                       Electricity Maps. Only written when
                       ELECTRICITYMAPS_API_KEY is set.
@@ -74,12 +74,9 @@ DEFAULT_CONFIG = {
         "company": {"output_file": "comp.data"},
         "weather": {
                 "output_file": "weather.data",
-                "solcast_api_key_env": "SOLCAST_API_KEY",
-                "fallback_provider": "open-meteo",
         },
         "irradiance": {
                 "output_file": "irradiance.data",
-                "horizon_hours": 72,
         },
         "co2": {
                 "output_file": "co2.data",
@@ -101,7 +98,7 @@ DEFAULT_CONFIG = {
         },
 }
 
-# --- Solcast / Open-Meteo / ENTSO-E --------------------------------------
+# --- Open-Meteo / Electricity Maps / ENTSO-E -----------------------------
 ## @brief Postal-code -> lat/lon geocoder. We use Zippopotam first because
 #  it is purpose-built for postal-code lookups and exact-matches the
 #  Portuguese 4-digit prefix; Open-Meteo's geocoder is a city-name search
@@ -109,8 +106,6 @@ DEFAULT_CONFIG = {
 ZIPPOPOTAM_URL_TEMPLATE = "https://api.zippopotam.us/{country}/{prefix}"
 OPEN_METEO_GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
-SOLCAST_LIVE_BASE = "https://api.solcast.com.au/data/live/radiation_and_weather"
-SOLCAST_FORECAST_BASE = "https://api.solcast.com.au/data/forecast/radiation_and_weather"
 ELECTRICITYMAPS_LATEST_URL = "https://api.electricitymap.org/v3/carbon-intensity/latest"
 
 ## @brief WMO weather code -> stable enum used by weather.data.
@@ -734,32 +729,6 @@ def build_weather_dataset(payload: dict) -> list:
         return out
 
 
-## @brief Fetch a Solcast radiation-and-weather forecast at 15-min resolution.
-#  Returns the parsed JSON payload on success, None on any failure (missing
-#  API key, network error, non-200 response, or `requests` not installed).
-def _solcast_forecast(lat: float, lon: float, api_key: str,
-                      hours: int = 72) -> Optional[dict]:
-        if requests is None or not api_key:
-                return None
-        try:
-                r = requests.get(
-                        SOLCAST_FORECAST_BASE,
-                        params={"latitude": lat, "longitude": lon,
-                                "hours": hours, "format": "json",
-                                "period": "PT15M",
-                                "output_parameters": "air_temp,ghi,dni"},
-                        headers={"Authorization": f"Bearer {api_key}",
-                                 "User-Agent": "PriceWiz-fetch/2"},
-                        timeout=30)
-                if r.status_code == 200:
-                        return r.json()
-                logging.warning("Solcast forecast HTTP %s: %s",
-                                r.status_code, r.text[:200])
-        except Exception as e:
-                logging.warning("Solcast forecast failed: %s", e)
-        return None
-
-
 ## @brief Build, validate, and atomically persist weather.data.
 def write_weather(config: dict, location: Optional[dict] = None) -> bool:
         try:
@@ -778,7 +747,7 @@ def write_weather(config: dict, location: Optional[dict] = None) -> bool:
                 return False
 
 
-# --- Irradiance (Solcast) ------------------------------------------------
+# --- Irradiance (Open-Meteo) ---------------------------------------------
 ## @brief Empty per-day slot vector triple (ghi/dni/air_temp), 96 slots each.
 def _empty_irradiance_day() -> dict:
         return {"ghi":      [None] * SLOTS_PER_DAY,
@@ -786,11 +755,37 @@ def _empty_irradiance_day() -> dict:
                 "air_temp": [None] * SLOTS_PER_DAY}
 
 
-## @brief Bin a Solcast forecast payload into 3 local-time days × 96 slots.
-#  Each Solcast entry stamps `period_end` (UTC). We convert to local time and
-#  index by the slot that *starts* at period_end - 15min. Entries outside the
-#  three-day window are dropped; un-covered slots stay None so consumers can
-#  distinguish "no data" from "zero irradiance".
+## @brief Hit Open-Meteo's forecast endpoint for 3 days of `minutely_15`
+#  irradiance and air temperature. Variables map onto our schema as
+#  shortwave_radiation→GHI, direct_normal_irradiance→DNI, temperature_2m
+#  →air_temp. `timezone=auto` makes the returned timestamps local, matching
+#  the slot indexing convention used by omie.data and calc-mod.
+def _open_meteo_irradiance(lat: float, lon: float) -> dict:
+        if requests is None:
+                raise RuntimeError("requests not installed; cannot fetch irradiance")
+        params = {
+                "latitude": lat,
+                "longitude": lon,
+                "minutely_15": "shortwave_radiation,"
+                                "direct_normal_irradiance,"
+                                "temperature_2m",
+                "timezone": "auto",
+                "forecast_days": 3,
+        }
+        r = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=30,
+                         headers={"User-Agent": "PriceWiz-fetch/2"})
+        if r.status_code != 200:
+                raise RuntimeError(
+                        f"Open-Meteo irradiance HTTP {r.status_code}: "
+                        f"{r.text[:200]}")
+        return r.json() or {}
+
+
+## @brief Bin an Open-Meteo `minutely_15` payload into 3 local-time days
+#  × 96 slots. Timestamps are local (timezone=auto), so the slot index is
+#  just `hour*4 + minute//15` of the parsed datetime. Entries outside the
+#  three-day window are dropped; un-covered slots stay None so consumers
+#  can distinguish "no data" from "zero irradiance".
 def build_irradiance_dataset(payload: dict,
                              today: Optional[dt.date] = None) -> dict:
         if today is None:
@@ -798,32 +793,28 @@ def build_irradiance_dataset(payload: dict,
         days = {"0": _empty_irradiance_day(),
                 "+1": _empty_irradiance_day(),
                 "+2": _empty_irradiance_day()}
-        forecasts = (payload or {}).get("forecasts") or []
-        for entry in forecasts:
-                pe = entry.get("period_end")
-                if not isinstance(pe, str):
-                        continue
+        block = (payload or {}).get("minutely_15") or {}
+        times = block.get("time") or []
+        sources = {
+                "ghi":      block.get("shortwave_radiation") or [],
+                "dni":      block.get("direct_normal_irradiance") or [],
+                "air_temp": block.get("temperature_2m") or [],
+        }
+        for i, ts_str in enumerate(times):
                 try:
-                        # Solcast emits "...Z" — strip to ISO-8601 with offset.
-                        ts_utc = dt.datetime.fromisoformat(
-                                pe.replace("Z", "+00:00"))
-                except ValueError:
+                        ts = dt.datetime.fromisoformat(ts_str)
+                except (TypeError, ValueError):
                         continue
-                # Local naive datetime; matches the system tz that omie.data,
-                # erse.data, and calc-mod's time_index() all assume.
-                local_end = dt.datetime.fromtimestamp(ts_utc.timestamp())
-                slot_start = local_end - dt.timedelta(minutes=15)
-                offset = (slot_start.date() - today).days
+                offset = (ts.date() - today).days
                 if offset < 0 or offset > 2:
                         continue
                 key = "0" if offset == 0 else f"+{offset}"
-                slot = slot_start.hour * SLOTS_PER_HOUR + slot_start.minute // 15
+                slot = ts.hour * SLOTS_PER_HOUR + ts.minute // 15
                 if not 0 <= slot < SLOTS_PER_DAY:
                         continue
-                for field in ("ghi", "dni", "air_temp"):
-                        v = entry.get(field)
-                        if isinstance(v, (int, float)):
-                                days[key][field][slot] = round(float(v), 2)
+                for field, vec in sources.items():
+                        if i < len(vec) and isinstance(vec[i], (int, float)):
+                                days[key][field][slot] = round(float(vec[i]), 2)
         return {
                 "issued_at": dt.datetime.now().isoformat(timespec="seconds"),
                 "period_minutes": 15,
@@ -845,28 +836,11 @@ def validate_irradiance_dataset(data: dict) -> None:
 
 
 ## @brief Build, validate, and atomically persist irradiance.data.
-#  No-op (returns False) when Solcast credentials are absent — callers that
-#  treat this as required should surface the missing-key warning, not us.
 def write_irradiance(config: dict, location: Optional[dict] = None) -> bool:
         try:
-                env_name = config["weather"].get("solcast_api_key_env")
-                if not env_name:
-                        logging.info("solcast_api_key_env not configured; "
-                                     "skipping irradiance.data.")
-                        return False
-                key = os.environ.get(env_name)
-                if not key:
-                        logging.info("%s not set; skipping irradiance.data "
-                                     "(Solcast requires an API key).",
-                                     env_name)
-                        return False
                 if location is None:
                         location = resolve_location(config)
-                hours = int(config["irradiance"].get("horizon_hours", 72))
-                payload = _solcast_forecast(location["lat"], location["lon"],
-                                            key, hours=hours)
-                if payload is None:
-                        return False
+                payload = _open_meteo_irradiance(location["lat"], location["lon"])
                 data = build_irradiance_dataset(payload)
                 data["lat"] = location["lat"]
                 data["lon"] = location["lon"]
@@ -1393,13 +1367,9 @@ def main(argv=None) -> None:
                 else:
                         if name == "past" and not args.include_past:
                                 continue
-                        # Irradiance and co2 each need a third-party API key;
-                        # skip silently in default runs when the matching key
-                        # isn't set so the run can still succeed without those
-                        # credentials.
-                        if name == "irradiance" and not os.environ.get(
-                                config["weather"].get("solcast_api_key_env") or ""):
-                                continue
+                        # co2 needs a third-party API key; skip silently in
+                        # default runs when ELECTRICITYMAPS_API_KEY isn't set
+                        # so the run can still succeed without that credential.
                         if name == "co2" and not os.environ.get(
                                 config["co2"].get("api_key_env") or ""):
                                 continue

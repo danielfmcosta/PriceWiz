@@ -88,13 +88,11 @@ categories is hundreds of HTTP requests; pass `--include-past` (or
 | Variable | Required for | Where to get it |
 |---|---|---|
 | `ENTSOE_API_KEY` | `future_*.data`, `past_*.data` | https://transparency.entsoe.eu/ → My Account → Web API Security Token |
-| `SOLCAST_API_KEY` | *(optional)* probe of Solcast's solar-irradiance endpoint | https://toolkit.solcast.com.au/ |
+| `ELECTRICITYMAPS_API_KEY` | `co2.data` | https://portal.electricitymaps.com/ → API Tokens |
 
-`weather.data` always uses Open-Meteo (free, no key) for the temperature
-and weather-code fields because Solcast is solar-irradiance-only and does
-not expose WMO weather codes. When `SOLCAST_API_KEY` is set, the fetcher
-also probes Solcast for visibility/logging — failures there are
-non-fatal.
+`weather.data` and `irradiance.data` both come from Open-Meteo's free
+forecast endpoint (no key required). When `ELECTRICITYMAPS_API_KEY` is
+absent, the `co2.data` writer is skipped silently in default runs.
 
 ## Location input
 
@@ -119,10 +117,12 @@ company writers are unaffected.
   "erse":    { "output_file": "erse.data" },
   "omie":    { "output_file": "omie.data" },
   "company": { "output_file": "comp.data" },
-  "weather": {
-    "output_file": "weather.data",
-    "solcast_api_key_env": "SOLCAST_API_KEY",
-    "fallback_provider": "open-meteo"
+  "weather":     { "output_file": "weather.data" },
+  "irradiance":  { "output_file": "irradiance.data" },
+  "co2": {
+    "output_file": "co2.data",
+    "api_key_env": "ELECTRICITYMAPS_API_KEY",
+    "zones": ["PT", "ES"]
   },
   "entsoe": {
     "api_key_env": "ENTSOE_API_KEY",
