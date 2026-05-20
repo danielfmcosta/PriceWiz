@@ -6,8 +6,12 @@
   },
   "forecast": {
     "output_file": "forecast.data",
-    "exog_file": "exog.data",
     "params_file": "forecast_params.data",
-    "horizon_slots": 288
+    "horizon_slots": 288,
+    "eolic_file": "future_eolic.data",
+    "solar_file": "future_solar.data",
+    "irradiance_file": "irradiance.data",
+    "co2_file": "co2.data",
+    "co2_zone": "PT"
   }
 }
