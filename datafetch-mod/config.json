@@ -19,6 +19,11 @@
     "output_file": "irradiance.data",
     "horizon_hours": 72
   },
+  "co2": {
+    "output_file": "co2.data",
+    "api_key_env": "ELECTRICITYMAPS_API_KEY",
+    "zones": ["PT", "ES"]
+  },
   "entsoe": {
     "api_key_env": "ENTSOE_API_KEY",
     "future_hours": 24,

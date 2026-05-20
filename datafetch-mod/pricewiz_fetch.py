@@ -16,13 +16,16 @@ Populates ~/.pricewiz/ with the following files:
   irradiance.data     Three-day GHI/DNI/air_temp at 15-min resolution from
                       Solcast (96 slots per day, keyed "0"/"+1"/"+2"). Only
                       written when SOLCAST_API_KEY is set.
+  co2.data            Latest grid carbon intensity (gCO2eq/kWh) per zone from
+                      Electricity Maps. Only written when
+                      ELECTRICITYMAPS_API_KEY is set.
   future_eolic.data   Next-24h hourly wind generation forecast (MW).
   future_solar.data   Next-24h hourly solar generation forecast (MW).
   past_<type>.data    One year of hourly actual generation per PSR category.
 
 CLI:
   python pricewiz_fetch.py [--erse-only|--omie-only|--company-only
-                            |--weather-only|--irradiance-only
+                            |--weather-only|--irradiance-only|--co2-only
                             |--entsoe-future-only|--entsoe-past-only]
                            [--config PATH] [-v]
 """
@@ -78,6 +81,11 @@ DEFAULT_CONFIG = {
                 "output_file": "irradiance.data",
                 "horizon_hours": 72,
         },
+        "co2": {
+                "output_file": "co2.data",
+                "api_key_env": "ELECTRICITYMAPS_API_KEY",
+                "zones": ["PT", "ES"],
+        },
         "entsoe": {
                 "api_key_env": "ENTSOE_API_KEY",
                 "future_hours": 24,
@@ -103,6 +111,7 @@ OPEN_METEO_GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 SOLCAST_LIVE_BASE = "https://api.solcast.com.au/data/live/radiation_and_weather"
 SOLCAST_FORECAST_BASE = "https://api.solcast.com.au/data/forecast/radiation_and_weather"
+ELECTRICITYMAPS_LATEST_URL = "https://api.electricitymap.org/v3/carbon-intensity/latest"
 
 ## @brief WMO weather code -> stable enum used by weather.data.
 #  See https://open-meteo.com/en/docs (WMO Weather Interpretation Codes).
@@ -874,6 +883,107 @@ def write_irradiance(config: dict, location: Optional[dict] = None) -> bool:
                 return False
 
 
+# --- Carbon intensity (Electricity Maps) ---------------------------------
+## @brief Fetch the latest carbon intensity (gCO2eq/kWh) for one zone.
+#  Returns the parsed JSON payload on success, None on any failure (missing
+#  key, network error, non-200 response, or `requests` not installed).
+def _electricitymaps_latest(zone: str, api_key: str) -> Optional[dict]:
+        if requests is None or not api_key:
+                return None
+        try:
+                r = requests.get(
+                        ELECTRICITYMAPS_LATEST_URL,
+                        params={"zone": zone},
+                        headers={"auth-token": api_key,
+                                 "User-Agent": "PriceWiz-fetch/2"},
+                        timeout=15)
+                if r.status_code == 200:
+                        return r.json()
+                logging.warning("Electricity Maps HTTP %s for zone %s: %s",
+                                r.status_code, zone, r.text[:200])
+        except Exception as e:
+                logging.warning("Electricity Maps fetch failed for %s: %s",
+                                zone, e)
+        return None
+
+
+## @brief Build the co2.data payload by querying one or more bidding zones.
+#  Each zone resolves to a dict (`carbon_intensity`, `data_time`,
+#  `is_estimated`) or `None` if the API call failed. The full structure is
+#  always written so consumers can detect missing zones uniformly.
+def build_co2_dataset(zones: Iterable[str], api_key: str) -> dict:
+        out: dict = {"issued_at": dt.datetime.now().isoformat(timespec="seconds"),
+                     "zones": {}}
+        for zone in zones:
+                payload = _electricitymaps_latest(zone, api_key)
+                if not isinstance(payload, dict):
+                        out["zones"][zone] = None
+                        continue
+                ci = payload.get("carbonIntensity")
+                if not isinstance(ci, (int, float)):
+                        out["zones"][zone] = None
+                        continue
+                out["zones"][zone] = {
+                        "carbon_intensity": round(float(ci), 1),
+                        "data_time": payload.get("datetime"),
+                        "is_estimated": bool(payload.get("isEstimated", False)),
+                }
+        return out
+
+
+## @brief Shape-check a co2 dataset; raises on first violation.
+def validate_co2_dataset(data: dict) -> None:
+        assert isinstance(data, dict), "co2 dataset must be a dict"
+        zones = data.get("zones")
+        assert isinstance(zones, dict) and zones, \
+                "co2.zones must be a non-empty dict"
+        for zone, entry in zones.items():
+                if entry is None:
+                        continue
+                assert isinstance(entry, dict), f"co2.zones[{zone}] must be a dict"
+                ci = entry.get("carbon_intensity")
+                assert isinstance(ci, (int, float)) and ci >= 0, \
+                        f"co2.zones[{zone}].carbon_intensity invalid: {ci!r}"
+
+
+## @brief Build, validate, and atomically persist co2.data.
+#  Returns False (no-op) when the API key is absent so default runs without
+#  Electricity Maps credentials still exit 0. Succeeds when at least one
+#  configured zone resolved; logs a warning and fails when all zones miss.
+def write_co2(config: dict) -> bool:
+        try:
+                env_name = config["co2"].get("api_key_env")
+                if not env_name:
+                        logging.info("co2.api_key_env not configured; "
+                                     "skipping co2.data.")
+                        return False
+                key = os.environ.get(env_name)
+                if not key:
+                        logging.info("%s not set; skipping co2.data "
+                                     "(Electricity Maps requires an API key).",
+                                     env_name)
+                        return False
+                zones = config["co2"].get("zones") or []
+                if not zones:
+                        logging.warning("co2.zones is empty; nothing to fetch.")
+                        return False
+                data = build_co2_dataset(zones, key)
+                validate_co2_dataset(data)
+                ok_zones = [z for z, v in data["zones"].items() if v is not None]
+                if not ok_zones:
+                        logging.error("co2.data: all zones failed to resolve")
+                        return False
+                target = (resolve_output_dir(config)
+                          / config["co2"]["output_file"])
+                _atomic_write_json(target, data, pretty=True)
+                logging.info("co2.data written (zones ok: %s) -> %s",
+                             ",".join(ok_zones), target)
+                return True
+        except Exception:
+                logging.exception("Failed to write co2 data")
+                return False
+
+
 # --- ENTSO-E -------------------------------------------------------------
 def _entsoe_api_key(config: dict) -> str:
         env_name = config["entsoe"]["api_key_env"]
@@ -1209,7 +1319,7 @@ def main(argv=None) -> None:
         ap.add_argument("--config", type=Path, default=None)
         only = ap.add_mutually_exclusive_group()
         for flag in ("--erse-only", "--omie-only", "--company-only",
-                     "--weather-only", "--irradiance-only",
+                     "--weather-only", "--irradiance-only", "--co2-only",
                      "--entsoe-future-only", "--entsoe-past-only"):
                 only.add_argument(flag, action="store_true")
         ap.add_argument("--include-past", action="store_true",
@@ -1222,7 +1332,8 @@ def main(argv=None) -> None:
         _setup_logging(config, args.verbose)
         any_only = (args.erse_only or args.omie_only or args.company_only
                     or args.weather_only or args.irradiance_only
-                    or args.entsoe_future_only or args.entsoe_past_only)
+                    or args.co2_only or args.entsoe_future_only
+                    or args.entsoe_past_only)
         # `location` is resolved lazily by the writers that need it. If two
         # writers want it in the same run, we share one resolution result so
         # we don't geocode twice.
@@ -1269,6 +1380,7 @@ def main(argv=None) -> None:
                 ("omie",          args.omie_only,          lambda: write_omie(config)),
                 ("weather",       args.weather_only,       _weather),
                 ("irradiance",    args.irradiance_only,    _irradiance),
+                ("co2",           args.co2_only,           lambda: write_co2(config)),
                 ("future",        args.entsoe_future_only, _future),
                 ("past",          args.entsoe_past_only,   _past),
         ]
@@ -1281,11 +1393,15 @@ def main(argv=None) -> None:
                 else:
                         if name == "past" and not args.include_past:
                                 continue
-                        # Irradiance needs a third-party API key; skip silently
-                        # in default runs when it isn't set so the run can still
-                        # succeed without Solcast credentials.
+                        # Irradiance and co2 each need a third-party API key;
+                        # skip silently in default runs when the matching key
+                        # isn't set so the run can still succeed without those
+                        # credentials.
                         if name == "irradiance" and not os.environ.get(
                                 config["weather"].get("solcast_api_key_env") or ""):
+                                continue
+                        if name == "co2" and not os.environ.get(
+                                config["co2"].get("api_key_env") or ""):
                                 continue
                 ok = bool(fn())
                 results.append((name, ok))
