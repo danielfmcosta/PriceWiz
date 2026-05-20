@@ -13,14 +13,17 @@ Populates ~/.pricewiz/ with the following files:
   omie.data           OMIE prices, rolling 7-day window keyed "-5".."+1".
   comp.data           Per-supplier reference tariffs by cycle.
   weather.data        Three-day weather forecast (curr/max/min temp + type).
+  irradiance.data     Three-day GHI/DNI/air_temp at 15-min resolution from
+                      Solcast (96 slots per day, keyed "0"/"+1"/"+2"). Only
+                      written when SOLCAST_API_KEY is set.
   future_eolic.data   Next-24h hourly wind generation forecast (MW).
   future_solar.data   Next-24h hourly solar generation forecast (MW).
   past_<type>.data    One year of hourly actual generation per PSR category.
 
 CLI:
   python pricewiz_fetch.py [--erse-only|--omie-only|--company-only
-                            |--weather-only|--entsoe-future-only
-                            |--entsoe-past-only]
+                            |--weather-only|--irradiance-only
+                            |--entsoe-future-only|--entsoe-past-only]
                            [--config PATH] [-v]
 """
 from __future__ import annotations
@@ -70,6 +73,10 @@ DEFAULT_CONFIG = {
                 "output_file": "weather.data",
                 "solcast_api_key_env": "SOLCAST_API_KEY",
                 "fallback_provider": "open-meteo",
+        },
+        "irradiance": {
+                "output_file": "irradiance.data",
+                "horizon_hours": 72,
         },
         "entsoe": {
                 "api_key_env": "ENTSOE_API_KEY",
@@ -718,30 +725,29 @@ def build_weather_dataset(payload: dict) -> list:
         return out
 
 
-def _solcast_probe(lat: float, lon: float, api_key: str) -> Optional[dict]:
-        """Best-effort probe of Solcast's forecast endpoint.
-        Returns the JSON payload on success, None on any failure. Used only
-        for visibility (Solcast is primarily a solar-irradiance API and does
-        not expose WMO weather codes), so a failure here is never fatal.
-        """
+## @brief Fetch a Solcast radiation-and-weather forecast at 15-min resolution.
+#  Returns the parsed JSON payload on success, None on any failure (missing
+#  API key, network error, non-200 response, or `requests` not installed).
+def _solcast_forecast(lat: float, lon: float, api_key: str,
+                      hours: int = 72) -> Optional[dict]:
         if requests is None or not api_key:
                 return None
         try:
                 r = requests.get(
                         SOLCAST_FORECAST_BASE,
                         params={"latitude": lat, "longitude": lon,
-                                "hours": 24, "format": "json",
-                                "output_parameters":
-                                        "air_temp,ghi,dni"},
+                                "hours": hours, "format": "json",
+                                "period": "PT15M",
+                                "output_parameters": "air_temp,ghi,dni"},
                         headers={"Authorization": f"Bearer {api_key}",
                                  "User-Agent": "PriceWiz-fetch/2"},
                         timeout=30)
                 if r.status_code == 200:
                         return r.json()
-                logging.warning("Solcast probe HTTP %s: %s",
+                logging.warning("Solcast forecast HTTP %s: %s",
                                 r.status_code, r.text[:200])
         except Exception as e:
-                logging.warning("Solcast probe failed: %s", e)
+                logging.warning("Solcast forecast failed: %s", e)
         return None
 
 
@@ -750,19 +756,6 @@ def write_weather(config: dict, location: Optional[dict] = None) -> bool:
         try:
                 if location is None:
                         location = resolve_location(config)
-                solcast_env = config["weather"].get("solcast_api_key_env")
-                if solcast_env:
-                        key = os.environ.get(solcast_env)
-                        if key:
-                                _solcast_probe(location["lat"],
-                                               location["lon"], key)
-                        else:
-                                logging.info(
-                                        "%s not set; using Open-Meteo for "
-                                        "temperature and weather codes "
-                                        "(Solcast is solar-irradiance-only "
-                                        "and does not provide WMO codes).",
-                                        solcast_env)
                 payload = _open_meteo_forecast(location["lat"], location["lon"])
                 data = build_weather_dataset(payload)
                 assert len(data) == 3, "weather.data must have 3 days"
@@ -773,6 +766,111 @@ def write_weather(config: dict, location: Optional[dict] = None) -> bool:
                 return True
         except Exception:
                 logging.exception("Failed to write weather data")
+                return False
+
+
+# --- Irradiance (Solcast) ------------------------------------------------
+## @brief Empty per-day slot vector triple (ghi/dni/air_temp), 96 slots each.
+def _empty_irradiance_day() -> dict:
+        return {"ghi":      [None] * SLOTS_PER_DAY,
+                "dni":      [None] * SLOTS_PER_DAY,
+                "air_temp": [None] * SLOTS_PER_DAY}
+
+
+## @brief Bin a Solcast forecast payload into 3 local-time days × 96 slots.
+#  Each Solcast entry stamps `period_end` (UTC). We convert to local time and
+#  index by the slot that *starts* at period_end - 15min. Entries outside the
+#  three-day window are dropped; un-covered slots stay None so consumers can
+#  distinguish "no data" from "zero irradiance".
+def build_irradiance_dataset(payload: dict,
+                             today: Optional[dt.date] = None) -> dict:
+        if today is None:
+                today = dt.date.today()
+        days = {"0": _empty_irradiance_day(),
+                "+1": _empty_irradiance_day(),
+                "+2": _empty_irradiance_day()}
+        forecasts = (payload or {}).get("forecasts") or []
+        for entry in forecasts:
+                pe = entry.get("period_end")
+                if not isinstance(pe, str):
+                        continue
+                try:
+                        # Solcast emits "...Z" — strip to ISO-8601 with offset.
+                        ts_utc = dt.datetime.fromisoformat(
+                                pe.replace("Z", "+00:00"))
+                except ValueError:
+                        continue
+                # Local naive datetime; matches the system tz that omie.data,
+                # erse.data, and calc-mod's time_index() all assume.
+                local_end = dt.datetime.fromtimestamp(ts_utc.timestamp())
+                slot_start = local_end - dt.timedelta(minutes=15)
+                offset = (slot_start.date() - today).days
+                if offset < 0 or offset > 2:
+                        continue
+                key = "0" if offset == 0 else f"+{offset}"
+                slot = slot_start.hour * SLOTS_PER_HOUR + slot_start.minute // 15
+                if not 0 <= slot < SLOTS_PER_DAY:
+                        continue
+                for field in ("ghi", "dni", "air_temp"):
+                        v = entry.get(field)
+                        if isinstance(v, (int, float)):
+                                days[key][field][slot] = round(float(v), 2)
+        return {
+                "issued_at": dt.datetime.now().isoformat(timespec="seconds"),
+                "period_minutes": 15,
+                "days": days,
+        }
+
+
+## @brief Shape-check an irradiance dataset; raises on first violation.
+def validate_irradiance_dataset(data: dict) -> None:
+        assert isinstance(data, dict), "irradiance dataset must be a dict"
+        days = data.get("days")
+        assert isinstance(days, dict), "irradiance.days must be a dict"
+        for key in ("0", "+1", "+2"):
+                assert key in days, f"irradiance.days missing offset {key!r}"
+                for field in ("ghi", "dni", "air_temp"):
+                        vec = days[key].get(field)
+                        assert isinstance(vec, list) and len(vec) == SLOTS_PER_DAY, \
+                                f"irradiance.days[{key}].{field} must be {SLOTS_PER_DAY} entries"
+
+
+## @brief Build, validate, and atomically persist irradiance.data.
+#  No-op (returns False) when Solcast credentials are absent — callers that
+#  treat this as required should surface the missing-key warning, not us.
+def write_irradiance(config: dict, location: Optional[dict] = None) -> bool:
+        try:
+                env_name = config["weather"].get("solcast_api_key_env")
+                if not env_name:
+                        logging.info("solcast_api_key_env not configured; "
+                                     "skipping irradiance.data.")
+                        return False
+                key = os.environ.get(env_name)
+                if not key:
+                        logging.info("%s not set; skipping irradiance.data "
+                                     "(Solcast requires an API key).",
+                                     env_name)
+                        return False
+                if location is None:
+                        location = resolve_location(config)
+                hours = int(config["irradiance"].get("horizon_hours", 72))
+                payload = _solcast_forecast(location["lat"], location["lon"],
+                                            key, hours=hours)
+                if payload is None:
+                        return False
+                data = build_irradiance_dataset(payload)
+                data["lat"] = location["lat"]
+                data["lon"] = location["lon"]
+                validate_irradiance_dataset(data)
+                target = (resolve_output_dir(config)
+                          / config["irradiance"]["output_file"])
+                _atomic_write_json(target, data, pretty=True)
+                covered = sum(1 for v in data["days"]["0"]["ghi"] if v is not None)
+                logging.info("irradiance.data written (%d/%d slots covered "
+                             "today) -> %s", covered, SLOTS_PER_DAY, target)
+                return True
+        except Exception:
+                logging.exception("Failed to write irradiance data")
                 return False
 
 
@@ -1111,8 +1209,8 @@ def main(argv=None) -> None:
         ap.add_argument("--config", type=Path, default=None)
         only = ap.add_mutually_exclusive_group()
         for flag in ("--erse-only", "--omie-only", "--company-only",
-                     "--weather-only", "--entsoe-future-only",
-                     "--entsoe-past-only"):
+                     "--weather-only", "--irradiance-only",
+                     "--entsoe-future-only", "--entsoe-past-only"):
                 only.add_argument(flag, action="store_true")
         ap.add_argument("--include-past", action="store_true",
                         help="Include the heavy ENTSO-E past-year fetch in "
@@ -1123,8 +1221,8 @@ def main(argv=None) -> None:
         config = load_config(args.config)
         _setup_logging(config, args.verbose)
         any_only = (args.erse_only or args.omie_only or args.company_only
-                    or args.weather_only or args.entsoe_future_only
-                    or args.entsoe_past_only)
+                    or args.weather_only or args.irradiance_only
+                    or args.entsoe_future_only or args.entsoe_past_only)
         # `location` is resolved lazily by the writers that need it. If two
         # writers want it in the same run, we share one resolution result so
         # we don't geocode twice.
@@ -1147,6 +1245,12 @@ def main(argv=None) -> None:
                         return False
                 return write_weather(config, loc)
 
+        def _irradiance() -> bool:
+                loc = _loc()
+                if loc is None:
+                        return False
+                return write_irradiance(config, loc)
+
         def _future() -> bool:
                 loc = _loc()
                 if loc is None:
@@ -1164,6 +1268,7 @@ def main(argv=None) -> None:
                 ("company",       args.company_only,       lambda: write_company(config)),
                 ("omie",          args.omie_only,          lambda: write_omie(config)),
                 ("weather",       args.weather_only,       _weather),
+                ("irradiance",    args.irradiance_only,    _irradiance),
                 ("future",        args.entsoe_future_only, _future),
                 ("past",          args.entsoe_past_only,   _past),
         ]
@@ -1175,6 +1280,12 @@ def main(argv=None) -> None:
                                 continue
                 else:
                         if name == "past" and not args.include_past:
+                                continue
+                        # Irradiance needs a third-party API key; skip silently
+                        # in default runs when it isn't set so the run can still
+                        # succeed without Solcast credentials.
+                        if name == "irradiance" and not os.environ.get(
+                                config["weather"].get("solcast_api_key_env") or ""):
                                 continue
                 ok = bool(fn())
                 results.append((name, ok))
