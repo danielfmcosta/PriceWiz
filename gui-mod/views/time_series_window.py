@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from models.payload import BarChartEntry
-from views.components.top_bar import WifiIcon
+from views.components.top_bar import TopBar
 
 
 class RangeDropdown(QWidget):
@@ -485,40 +485,15 @@ class TimeSeriesWindow(QWidget):
                 main_layout.addLayout(self._build_bottom_row())
 
         def _build_top_bar(self) -> QHBoxLayout:
+                self.top_bar_widget = TopBar()
+
+                self.settings_button = self.top_bar_widget.settings_button
+
                 layout = QHBoxLayout()
-                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setContentsMargins(0, 0, 0, 0)
                 layout.setSpacing(0)
 
-                self.wifi_icon = WifiIcon()
-
-                self.settings_button = QPushButton("⚙")
-                self.settings_button.setCursor(Qt.PointingHandCursor)
-                self.settings_button.setFlat(True)
-                self.settings_button.setStyleSheet(
-                        """
-                        QPushButton {
-                                color: white;
-                                background: transparent;
-                                border: none;
-                                font-size: 26px;
-                                padding: 0px;
-                        }
-                        QPushButton:hover {
-                                color: #dddddd;
-                        }
-                        """
-                )
-                self.settings_button.setFixedSize(34, 34)
-
-                layout.addWidget(
-                        self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addStretch()
-                layout.addWidget(
-                        self.settings_button,
-                        alignment=Qt.AlignRight | Qt.AlignTop,
-                )
+                layout.addWidget(self.top_bar_widget)
 
                 return layout
 
@@ -625,3 +600,6 @@ class TimeSeriesWindow(QWidget):
                         self.title_label.setText("Next 48h Price")
                 elif range_text == "72h":
                         self.title_label.setText("Next 72h Price")
+        
+        def update_timestamp(self, timestamp: str) -> None:
+                self.top_bar_widget.set_timestamp(timestamp)

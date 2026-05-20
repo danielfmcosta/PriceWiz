@@ -2,7 +2,12 @@ import subprocess
 
 from PySide6.QtCore import Qt, QRectF, QPointF, QTimer
 from PySide6.QtGui import QPainter, QPen, QColor
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import (
+        QWidget,
+        QLabel,
+        QPushButton,
+        QHBoxLayout,
+)
 
 
 class WifiIcon(QWidget):
@@ -172,3 +177,88 @@ class WifiIcon(QWidget):
                         return 1
 
                 return 0
+
+
+class TopBar(QWidget):
+        def __init__(
+                self,
+                show_settings_button: bool = True,
+        ) -> None:
+                super().__init__()
+
+                layout = QHBoxLayout()
+                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setSpacing(0)
+                self.setLayout(layout)
+
+                self.wifi_icon = WifiIcon()
+
+                self.timestamp_label = QLabel(
+                        "--/--/----    --:--"
+                )
+                self.timestamp_label.setStyleSheet(
+                        """
+                        color: white;
+                        background: transparent;
+                        font-size: 18px;
+                        font-weight: 600;
+                        """
+                )
+
+                self.settings_button = QPushButton("⚙")
+                self.settings_button.setCursor(Qt.PointingHandCursor)
+                self.settings_button.setFlat(True)
+                self.settings_button.setStyleSheet(
+                        """
+                        QPushButton {
+                                color: white;
+                                background: transparent;
+                                border: none;
+                                font-size: 26px;
+                                padding: 0px;
+                        }
+                        QPushButton:hover {
+                                color: #dddddd;
+                        }
+                        """
+                )
+                self.settings_button.setFixedSize(34, 34)
+
+                layout.addWidget(
+                        self.wifi_icon,
+                        alignment=Qt.AlignLeft | Qt.AlignTop,
+                )
+
+                layout.addStretch()
+
+                layout.addWidget(
+                        self.timestamp_label,
+                        alignment=Qt.AlignCenter,
+                )
+
+                layout.addStretch()
+
+                if show_settings_button:
+                        layout.addWidget(
+                                self.settings_button,
+                                alignment=Qt.AlignRight | Qt.AlignTop,
+                        )
+                else:
+                        spacer = QWidget()
+                        spacer.setFixedSize(34, 34)
+
+                        layout.addWidget(
+                                spacer,
+                                alignment=Qt.AlignRight | Qt.AlignTop,
+                        )
+
+        def set_timestamp(self, timestamp: str) -> None:
+                if "|" in timestamp:
+                        date_part, time_part = timestamp.split("|", 1)
+                        formatted = (
+                                f"{date_part}    {time_part}"
+                        )
+                else:
+                        formatted = timestamp
+
+                self.timestamp_label.setText(formatted)

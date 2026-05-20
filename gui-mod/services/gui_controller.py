@@ -3,6 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+POSTAL_CODE_PATH = (
+        Path.home()
+        / ".pricewiz"
+        / "postalcode.data"
+)
+
 from PySide6.QtCore import QObject, QTimer
 
 from config import (
@@ -177,6 +183,40 @@ class GUIController(QObject):
                         upcoming_sub_label=payload.next_label_text,
                 )
 
+                self.price_window.update_weather(
+                        curr=payload.weather.curr,
+                        high=payload.weather.H,
+                        low=payload.weather.L,
+                        icon_path=payload.weather.icon,
+                )
+
+                self.price_window.update_co2(
+                        index=payload.co2.index,
+                        icon_path=payload.co2.icon,
+                )
+
+                self.price_window.update_timestamp(payload.timestamp)
+
+                self.time_series_window.update_timestamp(
+                        payload.timestamp
+                )
+
+                self.settings_window.update_timestamp(
+                        payload.timestamp
+                )
+
+                self.brightness_window.update_timestamp(
+                        payload.timestamp
+                )
+
+                self.energy_profile_window.update_timestamp(
+                        payload.timestamp
+                )
+
+                self.wifi_window.update_timestamp(
+                        payload.timestamp
+                )
+
                 self._update_time_series_window()
 
         def _update_time_series_window(self) -> None:
@@ -306,6 +346,32 @@ class GUIController(QObject):
                 except OSError as exc:
                         print(f"Failed to save energy profile: {exc}")
 
+        def _save_postal_code_to_file(
+                self,
+                postal_code: str,
+        ) -> None:
+                try:
+                        POSTAL_CODE_PATH.parent.mkdir(
+                                parents=True,
+                                exist_ok=True,
+                        )
+
+                        with POSTAL_CODE_PATH.open(
+                                "w",
+                                encoding="utf-8",
+                        ) as file:
+                                file.write(postal_code.strip())
+
+                        print(
+                                f"Postal code saved to: "
+                                f"{POSTAL_CODE_PATH}"
+                        )
+
+                except OSError as exc:
+                        print(
+                                f"Failed to save postal code: {exc}"
+                        )
+
         def _load_energy_profile_from_file(self) -> bool:
                 if not self.ENERGY_PROFILE_PATH.exists():
                         return False
@@ -345,6 +411,10 @@ class GUIController(QObject):
                 )
 
                 self._save_energy_profile_to_file(payload)
+
+                self._save_postal_code_to_file(
+                        payload.get("local", "")
+                )
 
                 print("Sending payload:", payload)
 
