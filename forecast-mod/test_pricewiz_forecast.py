@@ -1,5 +1,5 @@
 """
-Tests for pricewiz_forecast.
+Tests for pricewiz_forecast_1.
 
 Run:  python -m unittest test_pricewiz_forecast.py -v
 """
@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pricewiz_forecast as pwf
+import pricewiz_forecast_1 as pwf
 
 
 # --------------------------------------------------------------------------
@@ -67,13 +67,22 @@ class TestSeasonal(unittest.TestCase):
 
         def test_constant_input_gives_constant_mean(self):
                 seasonal = pwf.build_seasonal_mean(_flat_omie(80.0))
-                # At least some bins must hit the constant; bins not touched by
-                # the rolling 7-day window keep the default (60.0).
                 self.assertIn(80.0, seasonal)
 
-        def test_empty_input_falls_back_to_default(self):
+        def test_empty_input_returns_zero_global_mean(self):
+                """With no OMIE data, all bins get global_mean=0.0."""
                 seasonal = pwf.build_seasonal_mean({})
-                self.assertEqual(set(seasonal), {60.0})
+                self.assertEqual(set(seasonal), {0.0})
+
+        def test_global_mean_derived_from_data(self):
+                """Bins without direct observations get the mean of all
+                observed prices, not a hard-coded constant."""
+                omie = _flat_omie(100.0)
+                seasonal = pwf.build_seasonal_mean(omie)
+                # The global mean should be 100.0, not 60.0 or any other
+                # hard-coded default.
+                all_vals = [v for v in seasonal if v != 0.0]
+                self.assertAlmostEqual(sum(all_vals) / len(all_vals), 100.0, places=1)
 
 
 # --------------------------------------------------------------------------
@@ -107,7 +116,7 @@ class TestExog(unittest.TestCase):
                 p = pwf.DEFAULT_PARAMS
                 row = {"wind": p["wind_bar"], "solar": p["solar_bar"],
                        "load": p["load_bar"], "gas": p["gas_bar"],
-                       "co2": p["co2_bar"], "reservoir": p["res_bar"]}
+                       "co2": p["co2_bar"]}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertEqual(total, 0.0)
 
@@ -115,8 +124,7 @@ class TestExog(unittest.TestCase):
                 p = pwf.DEFAULT_PARAMS
                 row = {"wind": p["wind_bar"] + 1,
                        "solar": p["solar_bar"], "load": p["load_bar"],
-                       "gas": p["gas_bar"], "co2": p["co2_bar"],
-                       "reservoir": p["res_bar"]}
+                       "gas": p["gas_bar"], "co2": p["co2_bar"]}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertLess(total, 0)
 
@@ -124,9 +132,18 @@ class TestExog(unittest.TestCase):
                 p = pwf.DEFAULT_PARAMS
                 row = {"wind": p["wind_bar"], "solar": p["solar_bar"],
                        "load": p["load_bar"], "gas": p["gas_bar"] + 1,
-                       "co2": p["co2_bar"], "reservoir": p["res_bar"]}
+                       "co2": p["co2_bar"]}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertGreater(total, 0)
+
+        def test_missing_key_contributes_zero(self):
+                """If an exog key is absent from the record, it should
+                contribute 0 rather than raising an error."""
+                row = {"wind": 10.0}  # only wind, rest missing
+                total, breakdown = pwf._exog_contribution(row, pwf.DEFAULT_PARAMS)
+                self.assertEqual(breakdown["solar"], 0.0)
+                self.assertEqual(breakdown["load"], 0.0)
+                self.assertNotEqual(breakdown["wind"], 0.0)
 
 
 # --------------------------------------------------------------------------
@@ -147,8 +164,6 @@ class TestComputeForecast(unittest.TestCase):
                         _flat_omie(), pwf.DEFAULT_PARAMS,
                         _zeros_exog(), pwf.HORIZON_SLOTS, now=self.now)
                 sigmas = [r["sigma"] for r in rows]
-                # Strictly monotonic except at the boundary where MAX(1, h+1)
-                # holds slot 0 and slot 1 at the same effective h.
                 for i in range(1, len(sigmas) - 1):
                         self.assertLessEqual(sigmas[i], sigmas[i + 1])
 
@@ -168,6 +183,27 @@ class TestComputeForecast(unittest.TestCase):
                         now=dt.datetime(2026, 5, 12, 12, 43, 17))
                 self.assertEqual(origin.minute, 30)
                 self.assertEqual(origin.second, 0)
+
+        def test_no_exog_produces_seasonal_plus_ar(self):
+                """With zero exog deviations, the forecast should equal the
+                seasonal mean plus the AR correction."""
+                omie = _flat_omie(80.0)
+                rows, _ = pwf.compute_forecast(
+                        omie, pwf.DEFAULT_PARAMS,
+                        _zeros_exog(), 4, now=self.now)
+                for r in rows:
+                        exog_total = sum(r["components"]["exog"].values())
+                        self.assertAlmostEqual(exog_total, 0.0, places=4)
+
+        def test_recursive_ar_beyond_24h(self):
+                """For slots beyond 96 (24h), the AR lag should use the
+                model's own earlier predictions, not crash."""
+                rows, _ = pwf.compute_forecast(
+                        _flat_omie(70.0), pwf.DEFAULT_PARAMS,
+                        _zeros_exog(), 200, now=self.now)
+                self.assertEqual(len(rows), 200)
+                # Slot 100 should have an AR component (recursive lag)
+                self.assertIsNotNone(rows[100]["components"]["ar"])
 
 
 # --------------------------------------------------------------------------
@@ -191,10 +227,22 @@ class TestReshape(unittest.TestCase):
                         _flat_omie(60.0), pwf.DEFAULT_PARAMS,
                         _zeros_exog(), pwf.HORIZON_SLOTS, now=origin)
                 day_vec = pwf.reshape_to_day_vectors(rows, origin)
-                # First slot of day "0" matches slot 0 of the linear forecast
                 self.assertEqual(day_vec["0"][0], rows[0]["p_hat"])
-                # Slot 96 (start of D+1) matches index 0 of day "+1"
                 self.assertEqual(day_vec["+1"][0], rows[96]["p_hat"])
+
+        def test_gap_fill_for_tomorrow(self):
+                """day_vectors['+1'] should be fully non-zero even when
+                omie.data has +1 filled with zeros."""
+                omie = _flat_omie(75.0)
+                omie["+1"] = [0.0] * pwf.SLOTS_PER_DAY  # simulate unpublished
+                origin = dt.datetime(2026, 5, 12, 0, 0)
+                rows, _ = pwf.compute_forecast(
+                        omie, pwf.DEFAULT_PARAMS,
+                        _zeros_exog(), pwf.HORIZON_SLOTS, now=origin)
+                day_vec = pwf.reshape_to_day_vectors(rows, origin)
+                non_zero = sum(1 for v in day_vec["+1"] if v != 0.0)
+                self.assertEqual(non_zero, 96,
+                                 "Forecast should fill all 96 slots of D+1")
 
 
 # --------------------------------------------------------------------------
@@ -204,7 +252,6 @@ class TestWriteForecast(unittest.TestCase):
         def test_creates_file_with_expected_shape(self):
                 with tempfile.TemporaryDirectory() as tmp:
                         tmp_path = Path(tmp)
-                        # Build a minimal config + omie.data
                         config = {
                                 "output_folder": str(tmp_path),
                                 "log_file": "forecast.log",
@@ -224,6 +271,49 @@ class TestWriteForecast(unittest.TestCase):
                                     "params_used", "day_vectors", "forecast"):
                                 self.assertIn(key, out)
                         self.assertEqual(len(out["forecast"]), 96)
+
+        def test_fails_without_omie(self):
+                """write_forecast should return False if omie.data is missing."""
+                with tempfile.TemporaryDirectory() as tmp:
+                        config = {
+                                "output_folder": str(Path(tmp)),
+                                "log_file": "forecast.log",
+                                "omie":     {"output_file": "omie.data"},
+                                "forecast": {
+                                        "output_file": "forecast.data",
+                                        "exog_file": "exog.data",
+                                        "params_file": "forecast_params.data",
+                                        "horizon_slots": 96,
+                                },
+                        }
+                        self.assertFalse(pwf.write_forecast(config))
+
+        def test_output_day_vectors_match_forecast_linear(self):
+                """day_vectors should contain the same p_hat values as the
+                linear forecast array, just reorganised by day."""
+                with tempfile.TemporaryDirectory() as tmp:
+                        tmp_path = Path(tmp)
+                        config = {
+                                "output_folder": str(tmp_path),
+                                "log_file": "forecast.log",
+                                "omie":     {"output_file": "omie.data"},
+                                "forecast": {
+                                        "output_file": "forecast.data",
+                                        "exog_file": "exog.data",
+                                        "params_file": "forecast_params.data",
+                                        "horizon_slots": 288,
+                                },
+                        }
+                        (tmp_path / "omie.data").write_text(
+                                json.dumps(_flat_omie(65.0)))
+                        self.assertTrue(pwf.write_forecast(config))
+                        out = json.loads((tmp_path / "forecast.data").read_text())
+                        # Slot 0 of forecast == day_vectors["0"][slot_of_day]
+                        first_ts = dt.datetime.fromisoformat(out["forecast"][0]["timestamp"])
+                        slot_of_day = first_ts.hour * 4 + first_ts.minute // 15
+                        self.assertAlmostEqual(
+                                out["day_vectors"]["0"][slot_of_day],
+                                out["forecast"][0]["p_hat"], places=4)
 
 
 if __name__ == "__main__":

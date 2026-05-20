@@ -1,23 +1,26 @@
 #!/usr/bin/env python3
-## @file pricewiz_forecast.py
-#  @brief PriceWiz Forecast block — produces a 72h OMIE point forecast that
-#         the Calculation block uses as fallback when omie.data has gaps.
-#  @see CONSUMER_GUIDE.md  Quick reference for downstream block authors.
-#  @see API_REFERENCE.md   Detailed function-level reference.
+## @file pricewiz_forecast_1.py
+#  @brief PriceWiz Forecast block — 72h OMIE price forecast that the
+#         Calculation block reads as fallback when omie.data has gaps.
+
 """
 PriceWiz - Forecast Block
 
-Populates ~/.pricewiz/ with one additional file:
+Populates ~/.pricewiz/ with one file:
   forecast.data     Quarter-hour OMIE price forecast covering today + the
                     next two days (288 slots = 72h) plus a 90% prediction
-                    band.
+                    band whose width grows with the forecast horizon.
 
-The Calculation block reads this file ONLY for the slots where omie.data is
-not yet published (zero-filled) — the device shows the official OMIE clearing
-price whenever it is available and gracefully falls back to the forecast
-otherwise.
+The Calculation block reads forecast.data ONLY for the slots where omie.data
+is not yet published (zero-filled) — the device shows the official OMIE
+clearing price whenever available and falls back to this forecast otherwise.
 
-The model is a centred ARX(1, 96) with horizon-dependent prediction band:
+This module forecasts ONLY the OMIE wholesale price (used by the "Indexed"
+tariff option). Fixed-rate tariffs (Simple, Bi-hourly, Tri-hourly) do not
+need forecasting — their prices are known in advance and are handled
+entirely by the Calculation block.
+
+Model: centred ARX(1, 96) with horizon-dependent prediction band:
 
     P_hat(t) = mu_seasonal(t)
              + phi * [P(t-96) - mu_seasonal(t-96)]
@@ -25,13 +28,20 @@ The model is a centred ARX(1, 96) with horizon-dependent prediction band:
     sigma(h) = sigma_e * sqrt(h / 96)         (h in 15-min slots)
 
 mu_seasonal is built from the rolling OMIE window already populated by
-pricewiz_fetch (keys "-5".."0"). The AR lag is 96 slots (24h). Exogenous
-drivers come from a separate exog.data file written by an upstream fetcher
-(ENTSO-E for wind/solar/load forecasts; Open-Meteo for local weather);
-missing inputs degrade gracefully to a pure AR + seasonal forecast.
+pricewiz_fetch (keys "-5".."0","+1"). The AR lag is 96 slots (24h).
+Exogenous drivers are read from exog.data (written by the Data Fetch team's
+ENTSO-E fetcher). Missing inputs degrade gracefully to a pure seasonal + AR
+forecast — no crash, just lower accuracy.
+
+Upstream data dependencies (all read from ~/.pricewiz/, all written by the
+Data Fetch team):
+  omie.data     7-key rolling window of official OMIE prices (mandatory).
+  exog.data     ENTSO-E wind/solar/load forecasts + gas/CO2 (optional).
+  pv.data       Solcast local PV power forecast (NOT used here — consumed
+                by the Calculation block for the self-consumption term).
 
 CLI:
-  python pricewiz_forecast.py [--config PATH] [-v]
+  python pricewiz_forecast_1.py [--config PATH] [-v] [--horizon SLOTS]
 """
 from __future__ import annotations
 
@@ -40,6 +50,7 @@ import datetime as dt
 import json
 import logging
 import math
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -49,7 +60,9 @@ from typing import Optional
 SLOTS_PER_DAY = 96
 SLOTS_PER_HOUR = 4
 HORIZON_SLOTS = 288               # 72h at 15-min resolution
-AR_LAG_SLOTS = SLOTS_PER_DAY      # AR(96) i.e. yesterday-same-time
+AR_LAG_SLOTS = SLOTS_PER_DAY      # AR(96) = yesterday-same-time
+
+BASE_PATH = os.path.expanduser("~/.pricewiz/")
 
 DEFAULT_CONFIG = {
         "output_folder": "~/.pricewiz",
@@ -63,36 +76,54 @@ DEFAULT_CONFIG = {
         },
 }
 
-## @brief Default model parameters.
-#  These are sign-consistent literature starting values for the Iberian
-#  market. After the team has at least 12 months of OMIE + ENTSO-E data,
-#  re-fit by OLS and persist the refined coefficients to
+## @brief Default ARX parameters.
+#  Sign-consistent literature starting values for the Iberian market (MIBEL).
+#  Reference: Nowotarski & Weron (2018), Renewable and Sustainable Energy
+#  Reviews — EPF review with ARX benchmarks on European day-ahead markets.
+#
+#  After the team has at least 12 months of OMIE + ENTSO-E history, re-fit
+#  by OLS and persist the refined coefficients to
 #  ~/.pricewiz/forecast_params.data so this module picks them up at runtime
 #  with no code change.
 DEFAULT_PARAMS = {
-        "phi":        0.45,
-        "beta_wind": -2.80,    # EUR/MWh per GW deviation
-        "beta_solar":-3.20,
-        "beta_load":  4.50,
-        "beta_gas":   1.80,    # dimensionless pass-through (~ 1 / eta_CCGT)
-        "beta_co2":   0.40,    # EUR/MWh per EUR/t (emission factor x pass-through)
-        "beta_res":  -0.30,    # EUR/MWh per percentage point of reservoir fill
-        "sigma_e":   12.0,     # residual std at h=96 slots (EUR/MWh)
-        "z_90":       1.645,   # one-sided 90% normal quantile
-        # Reference levels X_bar — contributions are *deviations* from these
-        "wind_bar":   7.0,
-        "solar_bar":  4.5,
-        "load_bar":  30.0,
-        "gas_bar":   32.0,
-        "co2_bar":   78.0,
-        "res_bar":   65.0,
+        # --- AR component ---
+        "phi":        0.45,           # persistence on lag-24h deviation [0..1]
+        # --- Exogenous coefficients (sign-locked by merit order) ---
+        "beta_wind": -2.80,           # EUR/MWh per GW above wind_bar
+        "beta_solar":-3.20,           # EUR/MWh per GW above solar_bar
+        "beta_load":  4.50,           # EUR/MWh per GW above load_bar
+        "beta_gas":   1.80,           # ~1/eta_CCGT; pass-through to price
+        "beta_co2":   0.40,           # emission_factor × pass-through
+        # --- Prediction band ---
+        "sigma_e":   12.0,            # residual std at h=96 slots (EUR/MWh)
+        "z_90":       1.645,          # one-sided 90% normal quantile
+        # --- Reference levels X_bar (deviations from these enter the ARX) ---
+        "wind_bar":   7.0,            # Iberian average wind output (GW)
+        "solar_bar":  4.5,            # Iberian average solar output (GW)
+        "load_bar":  30.0,            # Iberian average total load (GW)
+        "gas_bar":   32.0,            # TTF baseline (EUR/MWh_th)
+        "co2_bar":   78.0,            # EU-ETS baseline (EUR/t)
 }
 
-## @brief Schema for one exog record: one per quarter-hour, oldest first.
-EXOG_KEYS = ("wind", "solar", "load", "gas", "co2", "reservoir")
+## @brief Keys expected in each exog.data record.
+EXOG_KEYS = ("wind", "solar", "load", "gas", "co2")
 
 
-# --- helpers (shared style with pricewiz_fetch) --------------------------
+# --- helpers (load_file follows the project-wide pattern) ----------------
+## @brief Read a JSON file from ~/.pricewiz/<name>.data.
+#  Returns `default` on any failure (missing file, malformed JSON, IO error).
+#  This is the same pattern used by the Calculation block.
+def load_file(name: str, default=None):
+        p = os.path.join(BASE_PATH, f"{name}.data")
+        if not os.path.exists(p):
+                return default
+        try:
+                with open(p, encoding="utf-8") as f:
+                        return json.load(f)
+        except Exception:
+                return default
+
+
 def _merged(base: dict, override: dict) -> dict:
         out = {k: (v.copy() if isinstance(v, dict) else v) for k, v in base.items()}
         for k, v in override.items():
@@ -103,7 +134,7 @@ def _merged(base: dict, override: dict) -> dict:
         return out
 
 
-## @brief Load JSON config; auto-discover near script or in `~/.pricewiz/`.
+## @brief Load JSON config; auto-discover near script or in ~/.pricewiz/.
 def load_config(path: Optional[Path] = None) -> dict:
         if path is None:
                 for p in (Path(__file__).resolve().parent / "config.json",
@@ -128,6 +159,8 @@ def resolve_output_dir(config: dict) -> Path:
 
 
 def _atomic_write_json(path: Path, payload, *, pretty: bool = False) -> None:
+        """Write JSON atomically: write to .tmp then rename. Readers never
+        see a partially-written file."""
         tmp = path.with_suffix(path.suffix + ".tmp")
         kw = {"indent": 2, "ensure_ascii": False} if pretty else {}
         tmp.write_text(json.dumps(payload, **kw), encoding="utf-8")
@@ -135,7 +168,8 @@ def _atomic_write_json(path: Path, payload, *, pretty: bool = False) -> None:
 
 
 # --- model parameters ----------------------------------------------------
-## @brief Load model parameters with fallback to DEFAULT_PARAMS.
+## @brief Load model parameters from forecast_params.data.
+#  Falls back to DEFAULT_PARAMS if file is absent or malformed.
 def load_params(config: dict) -> dict:
         path = resolve_output_dir(config) / config["forecast"]["params_file"]
         if not path.is_file():
@@ -151,26 +185,28 @@ def load_params(config: dict) -> dict:
                 return dict(DEFAULT_PARAMS)
 
 
-## @brief Validate model parameters; raises on first violation.
+## @brief Validate model parameters; raises AssertionError on first violation.
 #  Signs are fixed by merit-order economics — a coefficient with the wrong
-#  sign means the upstream re-fit overfit. Reject and use defaults.
+#  sign means the upstream OLS re-fit overfit. Reject, don't accept.
 def validate_params(p: dict) -> None:
         assert 0.0 <= p["phi"] <= 1.0, f"phi out of range: {p['phi']}"
         assert p["sigma_e"] > 0,       f"sigma_e must be positive: {p['sigma_e']}"
         assert p["z_90"] > 0,          f"z_90 must be positive: {p['z_90']}"
+        # Sign locks — these are not free parameters.
         assert p["beta_wind"]  <= 0,   f"beta_wind must be <= 0:  {p['beta_wind']}"
         assert p["beta_solar"] <= 0,   f"beta_solar must be <= 0: {p['beta_solar']}"
         assert p["beta_load"]  >= 0,   f"beta_load must be >= 0:  {p['beta_load']}"
         assert p["beta_gas"]   >= 0,   f"beta_gas must be >= 0:   {p['beta_gas']}"
         assert p["beta_co2"]   >= 0,   f"beta_co2 must be >= 0:   {p['beta_co2']}"
-        assert p["beta_res"]   <= 0,   f"beta_res must be <= 0:   {p['beta_res']}"
 
 
 # --- seasonal mean (15-min granularity) ----------------------------------
-## @brief Build hour-of-week-and-quarter seasonal mean from omie.data.
-#  Returns a 672-entry list keyed by (weekday * SLOTS_PER_DAY + slot). Falls
-#  back to a flat 60 EUR/MWh prior for empty bins (e.g. first run).
-def build_seasonal_mean(omie: dict, default: float = 60.0) -> list[float]:
+## @brief Build the hour-of-week-and-quarter seasonal mean from omie.data.
+#  Returns a 672-entry list keyed by (weekday * SLOTS_PER_DAY + slot).
+#  Empty bins return the mean of ALL observed prices across the rolling
+#  window — no hard-coded price floor is assumed. The result is always
+#  derived from real market data.
+def build_seasonal_mean(omie: dict) -> list[float]:
         bins: list[list[float]] = [[] for _ in range(7 * SLOTS_PER_DAY)]
         today = dt.date.today()
         for key, vec in omie.items():
@@ -186,7 +222,10 @@ def build_seasonal_mean(omie: dict, default: float = 60.0) -> list[float]:
                         v = vec[s]
                         if isinstance(v, (int, float)) and v != 0.0:
                                 bins[wd * SLOTS_PER_DAY + s].append(float(v))
-        return [sum(b) / len(b) if b else default for b in bins]
+        # Fallback for empty bins: use the global mean of all observed prices.
+        all_vals = [v for b in bins for v in b]
+        global_mean = sum(all_vals) / len(all_vals) if all_vals else 0.0
+        return [sum(b) / len(b) if b else global_mean for b in bins]
 
 
 def _seasonal_at(seasonal: list[float], when: dt.datetime) -> float:
@@ -195,8 +234,8 @@ def _seasonal_at(seasonal: list[float], when: dt.datetime) -> float:
 
 
 # --- AR(96) lag ----------------------------------------------------------
-## @brief Stitch the OMIE rolling window into a flat per-quarter-hour series
-#  indexed by absolute timestamp, for fast P(t-96) lookups.
+## @brief Stitch the OMIE rolling window into a flat per-quarter-hour
+#  history dict indexed by absolute timestamp, for fast P(t-96) lookups.
 def build_history(omie: dict) -> dict[dt.datetime, float]:
         out: dict[dt.datetime, float] = {}
         today = dt.date.today()
@@ -220,17 +259,20 @@ def build_history(omie: dict) -> dict[dt.datetime, float]:
 
 
 # --- exog vector ---------------------------------------------------------
-## @brief Load exogenous-driver forecasts. Each record describes one future
-#         quarter-hour (oldest first). Missing or short → zero deviations.
+## @brief Load ENTSO-E exogenous-driver forecasts from exog.data.
+#  Each record describes one future 15-min slot (oldest first). Missing
+#  file or missing keys → zero-deviation rows, which means the forecast
+#  degrades to seasonal+AR without crashing.
 def load_exog(config: dict, horizon: int) -> list[dict]:
         path = resolve_output_dir(config) / config["forecast"]["exog_file"]
         empty = lambda: [{k: None for k in EXOG_KEYS} for _ in range(horizon)]
         if not path.is_file():
-                logging.info("exog.data not present; using zero deviations")
+                logging.info("exog.data not present; using zero deviations "
+                             "(forecast degrades to seasonal+AR)")
                 return empty()
         try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                assert isinstance(data, list), "exog.data must be a list"
+                assert isinstance(data, list), "exog.data must be a JSON list"
                 if len(data) < horizon:
                         logging.warning("exog.data shorter than horizon "
                                         "(%d < %d); padding tail with None",
@@ -243,16 +285,19 @@ def load_exog(config: dict, horizon: int) -> list[dict]:
                 return empty()
 
 
+## @brief Compute the exogenous contribution for one 15-min slot.
+#  Returns (total_contribution, per_driver_breakdown).
+#  A None or non-numeric input contributes 0 — this is what makes the
+#  forecast run end-to-end even when upstream APIs are partially missing.
 def _exog_contribution(exog_row: dict, p: dict) -> tuple[float, dict]:
         breakdown = {}
         total = 0.0
         spec = (
-                ("wind",      "beta_wind",  "wind_bar"),
-                ("solar",     "beta_solar", "solar_bar"),
-                ("load",      "beta_load",  "load_bar"),
-                ("gas",       "beta_gas",   "gas_bar"),
-                ("co2",       "beta_co2",   "co2_bar"),
-                ("reservoir", "beta_res",   "res_bar"),
+                ("wind",  "beta_wind",  "wind_bar"),
+                ("solar", "beta_solar", "solar_bar"),
+                ("load",  "beta_load",  "load_bar"),
+                ("gas",   "beta_gas",   "gas_bar"),
+                ("co2",   "beta_co2",   "co2_bar"),
         )
         for key, beta_key, bar_key in spec:
                 x = exog_row.get(key) if exog_row else None
@@ -276,9 +321,11 @@ def _slot_origin(now: Optional[dt.datetime] = None) -> dt.datetime:
 
 # --- core compute --------------------------------------------------------
 ## @brief Run the ARX equation over the full forecast horizon.
-#  Returns a list of horizon dicts (one per 15-min slot) and the origin
-#  timestamp. The recursion uses the model's own prior predictions whenever
-#  the lag falls inside the forecast window itself.
+#  Returns a list of per-slot dicts and the origin timestamp.
+#
+#  For hours beyond the first 24, the AR(96) lag P(t-96) falls inside
+#  the forecast window itself. The recursion uses the model's own earlier
+#  predictions — this is the textbook recursive AR approach.
 def compute_forecast(
         omie: dict,
         params: dict,
@@ -295,6 +342,8 @@ def compute_forecast(
         for h in range(horizon):
                 t = origin + dt.timedelta(minutes=15 * h)
                 mu_t = _seasonal_at(seasonal, t)
+
+                # --- AR term: phi * (P(t-96) - mu(t-96)) ---
                 t_lag = t - dt.timedelta(minutes=15 * AR_LAG_SLOTS)
                 if t_lag in history:
                         p_lag = history[t_lag]
@@ -305,12 +354,18 @@ def compute_forecast(
                 mu_lag = _seasonal_at(seasonal, t_lag)
                 ar_term = params["phi"] * (p_lag - mu_lag)
 
+                # --- Exogenous term: sum_i beta_i * (X_i - X_i_bar) ---
                 exog_total, exog_breakdown = _exog_contribution(exog[h], params)
+
+                # --- Point forecast ---
                 p_hat = mu_t + ar_term + exog_total
 
+                # --- Prediction band: sigma grows with sqrt of horizon ---
                 sigma_h = params["sigma_e"] * math.sqrt(
                         max(1, h + 1) / float(SLOTS_PER_DAY))
                 z = params["z_90"]
+
+                # Store for recursive AR
                 forecast_so_far[t] = p_hat
 
                 out.append({
@@ -330,16 +385,12 @@ def compute_forecast(
         return out, origin
 
 
-# --- canonical layout: today + D+1 + D+2 as 96-slot vectors --------------
-## @brief Re-shape the linear horizon into the same per-day vectors the rest
-#  of the project uses (omie.data style). Returns a dict keyed by day offset
-#  relative to today ("0", "+1", "+2"). Each value is a 96-float vector of
-#  p_hat values aligned to that day's 15-min grid. This is the shape the
-#  Calculation block will use for slot-level fallback.
-def reshape_to_day_vectors(
-        forecast: list[dict],
-        origin: dt.datetime,
-) -> dict[str, list[float]]:
+# --- reshape to day_vectors (omie.data-compatible layout) ----------------
+## @brief Re-shape the linear horizon into per-day vectors keyed "0","+1","+2".
+#  Each vector has 96 floats of p_hat aligned to that day's 15-min grid.
+#  This is the shape the Calculation block's merge_data() function expects.
+def reshape_to_day_vectors(forecast: list[dict],
+                            origin: dt.datetime) -> dict[str, list[float]]:
         today = origin.date()
         days = {0: [0.0] * SLOTS_PER_DAY,
                 1: [0.0] * SLOTS_PER_DAY,
@@ -354,12 +405,16 @@ def reshape_to_day_vectors(
         return {f"+{k}" if k > 0 else f"{k}": v for k, v in days.items()}
 
 
-## @brief End-to-end forecast pipeline: load inputs, run model, persist file.
+# --- end-to-end pipeline ------------------------------------------------
+## @brief Load inputs, run the model, write forecast.data.
+#  Returns True on success, False on any error (logged, never raised).
 def write_forecast(config: dict) -> bool:
         try:
                 out_dir = resolve_output_dir(config)
                 horizon = int(config["forecast"].get(
                         "horizon_slots", HORIZON_SLOTS))
+
+                # --- Load upstream data ---
                 omie_path = out_dir / config["omie"]["output_file"]
                 if not omie_path.is_file():
                         logging.error("omie.data missing; run pricewiz_fetch first")
@@ -369,19 +424,18 @@ def write_forecast(config: dict) -> bool:
                 validate_params(params)
                 exog = load_exog(config, horizon)
 
+                # --- Run model ---
                 forecast, origin = compute_forecast(omie, params, exog, horizon)
                 day_vectors = reshape_to_day_vectors(forecast, origin)
 
+                # --- Write output ---
                 target = out_dir / config["forecast"]["output_file"]
                 payload = {
                         "generated_at": dt.datetime.now().isoformat(timespec="seconds"),
                         "origin":      origin.isoformat(timespec="seconds"),
                         "horizon_slots": horizon,
                         "params_used": params,
-                        # Day-vector view: same shape as omie.data so calc-mod
-                        # can do slot-level fallback with the same index logic.
                         "day_vectors": day_vectors,
-                        # Linear view: per-slot detail including band & components.
                         "forecast":    forecast,
                 }
                 _atomic_write_json(target, payload, pretty=True)
