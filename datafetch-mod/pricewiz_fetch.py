@@ -12,11 +12,10 @@ Populates ~/.pricewiz/ with the following files:
   erse.data           ERSE tariff matrix (96 slots per leaf).
   omie.data           OMIE prices, rolling 7-day window keyed "-5".."+1".
   comp.data           Per-supplier reference tariffs by cycle.
-  weather.data        Today's weather snapshot (current/high/low temp,
-                      weather_type, sunset).
-  irradiance.data     Three-day GHI/DNI/air_temp at 15-min resolution from
-                      Open-Meteo's `minutely_15` block (96 slots per day,
-                      keyed "0"/"+1"/"+2"). Keyless.
+  weather.data        Three-day Open-Meteo bundle at 15-min resolution
+                      (96 slots per day, keyed "0"/"+1"/"+2"): `ghi`, `dni`,
+                      `air_temp`, `weather_code` (untranslated WMO), plus
+                      per-day `sunset`. Keyless.
   co2.data            Latest grid carbon intensity (gCO2eq/kWh) per zone from
                       Electricity Maps. Only written when
                       ELECTRICITYMAPS_API_KEY is set.
@@ -26,7 +25,7 @@ Populates ~/.pricewiz/ with the following files:
 
 CLI:
   python pricewiz_fetch.py [--erse-only|--omie-only|--company-only
-                            |--weather-only|--irradiance-only|--co2-only
+                            |--weather-only|--co2-only
                             |--entsoe-future-only|--entsoe-past-only]
                            [--config PATH] [-v]
 """
@@ -76,9 +75,6 @@ DEFAULT_CONFIG = {
         "weather": {
                 "output_file": "weather.data",
         },
-        "irradiance": {
-                "output_file": "irradiance.data",
-        },
         "co2": {
                 "output_file": "co2.data",
                 "api_key_env": "ELECTRICITYMAPS_API_KEY",
@@ -108,25 +104,6 @@ ZIPPOPOTAM_URL_TEMPLATE = "https://api.zippopotam.us/{country}/{prefix}"
 OPEN_METEO_GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
 OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
 ELECTRICITYMAPS_LATEST_URL = "https://api.electricitymap.org/v3/carbon-intensity/latest"
-
-## @brief WMO weather code -> stable enum used by weather.data.
-#  See https://open-meteo.com/en/docs (WMO Weather Interpretation Codes).
-WMO_WEATHER_TYPES = {
-        0: "clear",
-        1: "partly_cloudy", 2: "partly_cloudy",
-        3: "cloudy",
-        45: "fog", 48: "fog",
-        51: "rain", 53: "rain", 55: "rain",
-        56: "rain", 57: "rain",
-        61: "rain", 63: "rain", 65: "rain",
-        66: "rain", 67: "rain",
-        71: "snow", 73: "snow", 75: "snow", 77: "snow",
-        80: "rain", 81: "rain", 82: "rain",
-        85: "snow", 86: "snow",
-        95: "storm", 96: "storm", 99: "storm",
-}
-
-WEATHER_TYPE_FALLBACK = "clear"
 
 ENTSOE_BASE_URL = "https://web-api.tp.entsoe.eu/api"
 ## @brief Bidding-zone EIC for Portugal (REN). Portuguese postal codes are
@@ -667,35 +644,6 @@ def resolve_location(config: dict) -> dict:
 
 
 # --- Weather -------------------------------------------------------------
-## @brief Hit Open-Meteo's free forecast endpoint for today's snapshot:
-#  current temperature + WMO code, plus today's high/low and sunset time.
-def _open_meteo_forecast(lat: float, lon: float) -> dict:
-        if requests is None:
-                raise RuntimeError("requests not installed; cannot fetch weather")
-        params = {
-                "latitude": lat,
-                "longitude": lon,
-                "current": "temperature_2m,weather_code",
-                "daily": "temperature_2m_max,temperature_2m_min,sunset",
-                "timezone": "auto",
-                "forecast_days": 1,
-        }
-        r = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=30,
-                         headers={"User-Agent": "PriceWiz-fetch/2"})
-        if r.status_code != 200:
-                raise RuntimeError(
-                        f"Open-Meteo forecast HTTP {r.status_code}: "
-                        f"{r.text[:200]}")
-        return r.json() or {}
-
-
-def _wmo_to_type(code) -> str:
-        try:
-                return WMO_WEATHER_TYPES.get(int(code), WEATHER_TYPE_FALLBACK)
-        except (TypeError, ValueError):
-                return WEATHER_TYPE_FALLBACK
-
-
 ## @brief Extract the "HH:MM" portion of an Open-Meteo local timestamp such
 #  as "2026-05-20T21:14". Returns None on unrecognised input.
 def _hhmm(ts) -> Optional[str]:
@@ -707,83 +655,36 @@ def _hhmm(ts) -> Optional[str]:
                 return None
 
 
-## @brief Build today's weather snapshot from an Open-Meteo payload.
-#  Returned shape:
-#      {"current_temp": float, "high": float, "low": float,
-#       "weather_type": str,   "sunset": "HH:MM" | None}
-def build_weather_dataset(payload: dict) -> dict:
-        daily = (payload or {}).get("daily") or {}
-        tmax = daily.get("temperature_2m_max") or []
-        tmin = daily.get("temperature_2m_min") or []
-        sunsets = daily.get("sunset") or []
-        if not tmax or not tmin:
-                raise RuntimeError(
-                        f"Open-Meteo daily payload incomplete: {daily!r}")
-        current = (payload or {}).get("current") or {}
-        current_temp = current.get("temperature_2m")
-        if not isinstance(current_temp, (int, float)):
-                current_temp = (float(tmax[0]) + float(tmin[0])) / 2.0
-        return {
-                "current_temp": round(float(current_temp), 1),
-                "high": round(float(tmax[0]), 1),
-                "low": round(float(tmin[0]), 1),
-                "weather_type": _wmo_to_type(current.get("weather_code")),
-                "sunset": _hhmm(sunsets[0] if sunsets else None),
-        }
+## Open-Meteo `minutely_15` variable names mapped onto our schema keys.
+## Single source of truth for both the request and the parser.
+WEATHER_MINUTELY_FIELDS = (
+        ("ghi",          "shortwave_radiation"),
+        ("dni",          "direct_normal_irradiance"),
+        ("air_temp",     "temperature_2m"),
+        ("weather_code", "weather_code"),
+)
 
 
-## @brief Shape-check today's weather snapshot; raises on first violation.
-def validate_weather_dataset(data: dict) -> None:
-        assert isinstance(data, dict), "weather dataset must be a dict"
-        for key in ("current_temp", "high", "low"):
-                assert isinstance(data.get(key), (int, float)), \
-                        f"weather.{key} must be numeric, got {data.get(key)!r}"
-        assert isinstance(data.get("weather_type"), str), \
-                f"weather.weather_type must be a string"
-        sunset = data.get("sunset")
-        assert sunset is None or isinstance(sunset, str), \
-                f"weather.sunset must be string or null"
+## @brief Empty per-day weather day: four 96-slot vectors + sunset.
+def _empty_weather_day() -> dict:
+        out = {field: [None] * SLOTS_PER_DAY
+               for field, _ in WEATHER_MINUTELY_FIELDS}
+        out["sunset"] = None
+        return out
 
 
-## @brief Build, validate, and atomically persist weather.data.
-def write_weather(config: dict, location: Optional[dict] = None) -> bool:
-        try:
-                if location is None:
-                        location = resolve_location(config)
-                payload = _open_meteo_forecast(location["lat"], location["lon"])
-                data = build_weather_dataset(payload)
-                validate_weather_dataset(data)
-                target = resolve_output_dir(config) / config["weather"]["output_file"]
-                _atomic_write_json(target, data, pretty=True)
-                logging.info("weather.data written -> %s", target)
-                return True
-        except Exception:
-                logging.exception("Failed to write weather data")
-                return False
-
-
-# --- Irradiance (Open-Meteo) ---------------------------------------------
-## @brief Empty per-day slot vector triple (ghi/dni/air_temp), 96 slots each.
-def _empty_irradiance_day() -> dict:
-        return {"ghi":      [None] * SLOTS_PER_DAY,
-                "dni":      [None] * SLOTS_PER_DAY,
-                "air_temp": [None] * SLOTS_PER_DAY}
-
-
-## @brief Hit Open-Meteo's forecast endpoint for 3 days of `minutely_15`
-#  irradiance and air temperature. Variables map onto our schema as
-#  shortwave_radiation→GHI, direct_normal_irradiance→DNI, temperature_2m
-#  →air_temp. `timezone=auto` makes the returned timestamps local, matching
-#  the slot indexing convention used by omie.data and calc-mod.
-def _open_meteo_irradiance(lat: float, lon: float) -> dict:
+## @brief Hit Open-Meteo's free forecast endpoint for 3 days of 15-min
+#  irradiance, air temperature, WMO weather codes, plus per-day sunset.
+#  Weather codes are emitted untranslated; the WMO-code -> enum mapping
+#  lives in calc-mod's weather_icon().
+def _open_meteo_forecast(lat: float, lon: float) -> dict:
         if requests is None:
-                raise RuntimeError("requests not installed; cannot fetch irradiance")
+                raise RuntimeError("requests not installed; cannot fetch weather")
         params = {
                 "latitude": lat,
                 "longitude": lon,
-                "minutely_15": "shortwave_radiation,"
-                                "direct_normal_irradiance,"
-                                "temperature_2m",
+                "minutely_15": ",".join(om for _, om in WEATHER_MINUTELY_FIELDS),
+                "daily": "sunset",
                 "timezone": "auto",
                 "forecast_days": 3,
         }
@@ -791,30 +692,27 @@ def _open_meteo_irradiance(lat: float, lon: float) -> dict:
                          headers={"User-Agent": "PriceWiz-fetch/2"})
         if r.status_code != 200:
                 raise RuntimeError(
-                        f"Open-Meteo irradiance HTTP {r.status_code}: "
+                        f"Open-Meteo forecast HTTP {r.status_code}: "
                         f"{r.text[:200]}")
         return r.json() or {}
 
 
-## @brief Bin an Open-Meteo `minutely_15` payload into 3 local-time days
-#  × 96 slots. Timestamps are local (timezone=auto), so the slot index is
-#  just `hour*4 + minute//15` of the parsed datetime. Entries outside the
-#  three-day window are dropped; un-covered slots stay None so consumers
-#  can distinguish "no data" from "zero irradiance".
-def build_irradiance_dataset(payload: dict,
-                             today: Optional[dt.date] = None) -> dict:
+## @brief Bin an Open-Meteo payload into 3 local-time days × 96 slots of
+#  ghi/dni/air_temp/weather_code plus one sunset stamp per day. Entries
+#  outside the three-day window are dropped; un-covered slots stay None so
+#  consumers can distinguish "no data" from "zero" (e.g., night-time GHI).
+def build_weather_dataset(payload: dict,
+                          today: Optional[dt.date] = None) -> dict:
         if today is None:
                 today = dt.date.today()
-        days = {"0": _empty_irradiance_day(),
-                "+1": _empty_irradiance_day(),
-                "+2": _empty_irradiance_day()}
+        days = {"0": _empty_weather_day(),
+                "+1": _empty_weather_day(),
+                "+2": _empty_weather_day()}
+        # 15-min slot vectors.
         block = (payload or {}).get("minutely_15") or {}
         times = block.get("time") or []
-        sources = {
-                "ghi":      block.get("shortwave_radiation") or [],
-                "dni":      block.get("direct_normal_irradiance") or [],
-                "air_temp": block.get("temperature_2m") or [],
-        }
+        sources = {field: block.get(om) or []
+                   for field, om in WEATHER_MINUTELY_FIELDS}
         for i, ts_str in enumerate(times):
                 try:
                         ts = dt.datetime.fromisoformat(ts_str)
@@ -829,7 +727,27 @@ def build_irradiance_dataset(payload: dict,
                         continue
                 for field, vec in sources.items():
                         if i < len(vec) and isinstance(vec[i], (int, float)):
-                                days[key][field][slot] = round(float(vec[i]), 2)
+                                v = vec[i]
+                                # WMO codes are integer-valued; keep numeric
+                                # weather fields rounded to 2 decimals.
+                                days[key][field][slot] = (
+                                        int(v) if field == "weather_code"
+                                        else round(float(v), 2))
+        # Per-day sunset.
+        daily = (payload or {}).get("daily") or {}
+        daily_times = daily.get("time") or []
+        sunsets = daily.get("sunset") or []
+        for i, day_str in enumerate(daily_times):
+                try:
+                        day = dt.date.fromisoformat(day_str)
+                except (TypeError, ValueError):
+                        continue
+                offset = (day - today).days
+                if offset < 0 or offset > 2:
+                        continue
+                key = "0" if offset == 0 else f"+{offset}"
+                if i < len(sunsets):
+                        days[key]["sunset"] = _hhmm(sunsets[i])
         return {
                 "issued_at": dt.datetime.now().isoformat(timespec="seconds"),
                 "period_minutes": 15,
@@ -837,38 +755,41 @@ def build_irradiance_dataset(payload: dict,
         }
 
 
-## @brief Shape-check an irradiance dataset; raises on first violation.
-def validate_irradiance_dataset(data: dict) -> None:
-        assert isinstance(data, dict), "irradiance dataset must be a dict"
+## @brief Shape-check a weather dataset; raises on first violation.
+def validate_weather_dataset(data: dict) -> None:
+        assert isinstance(data, dict), "weather dataset must be a dict"
         days = data.get("days")
-        assert isinstance(days, dict), "irradiance.days must be a dict"
+        assert isinstance(days, dict), "weather.days must be a dict"
         for key in ("0", "+1", "+2"):
-                assert key in days, f"irradiance.days missing offset {key!r}"
-                for field in ("ghi", "dni", "air_temp"):
+                assert key in days, f"weather.days missing offset {key!r}"
+                for field, _ in WEATHER_MINUTELY_FIELDS:
                         vec = days[key].get(field)
                         assert isinstance(vec, list) and len(vec) == SLOTS_PER_DAY, \
-                                f"irradiance.days[{key}].{field} must be {SLOTS_PER_DAY} entries"
+                                f"weather.days[{key}].{field} must be {SLOTS_PER_DAY} entries"
+                sunset = days[key].get("sunset")
+                assert sunset is None or isinstance(sunset, str), \
+                        f"weather.days[{key}].sunset must be string or null"
 
 
-## @brief Build, validate, and atomically persist irradiance.data.
-def write_irradiance(config: dict, location: Optional[dict] = None) -> bool:
+## @brief Build, validate, and atomically persist weather.data.
+def write_weather(config: dict, location: Optional[dict] = None) -> bool:
         try:
                 if location is None:
                         location = resolve_location(config)
-                payload = _open_meteo_irradiance(location["lat"], location["lon"])
-                data = build_irradiance_dataset(payload)
+                payload = _open_meteo_forecast(location["lat"], location["lon"])
+                data = build_weather_dataset(payload)
                 data["lat"] = location["lat"]
                 data["lon"] = location["lon"]
-                validate_irradiance_dataset(data)
-                target = (resolve_output_dir(config)
-                          / config["irradiance"]["output_file"])
+                validate_weather_dataset(data)
+                target = resolve_output_dir(config) / config["weather"]["output_file"]
                 _atomic_write_json(target, data, pretty=True)
-                covered = sum(1 for v in data["days"]["0"]["ghi"] if v is not None)
-                logging.info("irradiance.data written (%d/%d slots covered "
+                covered = sum(1 for v in data["days"]["0"]["weather_code"]
+                              if v is not None)
+                logging.info("weather.data written (%d/%d slots covered "
                              "today) -> %s", covered, SLOTS_PER_DAY, target)
                 return True
         except Exception:
-                logging.exception("Failed to write irradiance data")
+                logging.exception("Failed to write weather data")
                 return False
 
 
@@ -1308,7 +1229,7 @@ def main(argv=None) -> None:
         ap.add_argument("--config", type=Path, default=None)
         only = ap.add_mutually_exclusive_group()
         for flag in ("--erse-only", "--omie-only", "--company-only",
-                     "--weather-only", "--irradiance-only", "--co2-only",
+                     "--weather-only", "--co2-only",
                      "--entsoe-future-only", "--entsoe-past-only"):
                 only.add_argument(flag, action="store_true")
         ap.add_argument("--include-past", action="store_true",
@@ -1320,9 +1241,8 @@ def main(argv=None) -> None:
         config = load_config(args.config)
         _setup_logging(config, args.verbose)
         any_only = (args.erse_only or args.omie_only or args.company_only
-                    or args.weather_only or args.irradiance_only
-                    or args.co2_only or args.entsoe_future_only
-                    or args.entsoe_past_only)
+                    or args.weather_only or args.co2_only
+                    or args.entsoe_future_only or args.entsoe_past_only)
         # `location` is resolved lazily by the writers that need it. If two
         # writers want it in the same run, we share one resolution result so
         # we don't geocode twice.
@@ -1345,12 +1265,6 @@ def main(argv=None) -> None:
                         return False
                 return write_weather(config, loc)
 
-        def _irradiance() -> bool:
-                loc = _loc()
-                if loc is None:
-                        return False
-                return write_irradiance(config, loc)
-
         def _future() -> bool:
                 loc = _loc()
                 if loc is None:
@@ -1368,7 +1282,6 @@ def main(argv=None) -> None:
                 ("company",       args.company_only,       lambda: write_company(config)),
                 ("omie",          args.omie_only,          lambda: write_omie(config)),
                 ("weather",       args.weather_only,       _weather),
-                ("irradiance",    args.irradiance_only,    _irradiance),
                 ("co2",           args.co2_only,           lambda: write_co2(config)),
                 ("future",        args.entsoe_future_only, _future),
                 ("past",          args.entsoe_past_only,   _past),

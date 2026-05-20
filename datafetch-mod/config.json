@@ -13,9 +13,6 @@
   "weather": {
     "output_file": "weather.data"
   },
-  "irradiance": {
-    "output_file": "irradiance.data"
-  },
   "co2": {
     "output_file": "co2.data",
     "api_key_env": "ELECTRICITYMAPS_API_KEY",

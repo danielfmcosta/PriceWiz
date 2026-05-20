@@ -90,9 +90,10 @@ categories is hundreds of HTTP requests; pass `--include-past` (or
 | `ENTSOE_API_KEY` | `future_*.data`, `past_*.data` | https://transparency.entsoe.eu/ → My Account → Web API Security Token |
 | `ELECTRICITYMAPS_API_KEY` | `co2.data` | https://portal.electricitymaps.com/ → API Tokens |
 
-`weather.data` and `irradiance.data` both come from Open-Meteo's free
-forecast endpoint (no key required). When `ELECTRICITYMAPS_API_KEY` is
-absent, the `co2.data` writer is skipped silently in default runs.
+`weather.data` comes from Open-Meteo's free forecast endpoint (no key
+required) and bundles irradiance, air temperature, WMO weather codes,
+and sunset into one file. When `ELECTRICITYMAPS_API_KEY` is absent, the
+`co2.data` writer is skipped silently in default runs.
 
 ## Location input
 
@@ -118,7 +119,6 @@ company writers are unaffected.
   "omie":    { "output_file": "omie.data" },
   "company": { "output_file": "comp.data" },
   "weather":     { "output_file": "weather.data" },
-  "irradiance":  { "output_file": "irradiance.data" },
   "co2": {
     "output_file": "co2.data",
     "api_key_env": "ELECTRICITYMAPS_API_KEY",
