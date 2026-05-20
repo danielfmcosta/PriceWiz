@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
         QSlider,
 )
 
-from views.components.top_bar import WifiIcon
+from views.components.top_bar import TopBar
 from services.system_actions import SystemActions
 
 
@@ -139,17 +139,15 @@ class BrightnessWindow(QWidget):
                 self._update_brightness_label()
 
         def _build_top_bar(self) -> QHBoxLayout:
+                self.top_bar_widget = TopBar(
+                        show_settings_button=False
+                )
+
                 layout = QHBoxLayout()
-                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setContentsMargins(0, 0, 0, 0)
                 layout.setSpacing(0)
 
-                self.wifi_icon = WifiIcon()
-
-                layout.addWidget(
-                        self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addStretch()
+                layout.addWidget(self.top_bar_widget)
 
                 return layout
 
@@ -190,3 +188,6 @@ class BrightnessWindow(QWidget):
                         value = self.system_actions.get_brightness()
 
                 self.value_label.setText(f"{value}%")
+
+        def update_timestamp(self, timestamp: str) -> None:
+                self.top_bar_widget.set_timestamp(timestamp)

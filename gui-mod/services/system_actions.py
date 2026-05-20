@@ -166,21 +166,26 @@ class SystemActions:
                         return ""
         
         def open_wifi_settings(self) -> bool:
-                commands = [
-                        ["nm-connection-editor"],
-                        ["lxpanelctl", "menu"],
-                ]
+                try:
+                        subprocess.run(
+                                ["nmcli", "radio", "wifi", "on"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
 
-                for command in commands:
-                        try:
-                                subprocess.Popen(command)
-                                return True
+                        subprocess.Popen(
+                                [
+                                        "nm-connection-editor",
+                                        "--geometry",
+                                        "800x430+0+0",
+                                ],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                        )
 
-                        except FileNotFoundError:
-                                continue
+                        return True
 
-                        except Exception as exc:
-                                print(f"Wi-Fi settings error: {exc}")
-                                continue
-
-                return False
+                except Exception as exc:
+                        print(f"Wi-Fi settings error: {exc}")
+                        return False

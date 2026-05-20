@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
         QPushButton,
 )
 
-from views.components.top_bar import WifiIcon
+from views.components.top_bar import TopBar
 from services.system_actions import SystemActions
 
 
@@ -85,17 +85,15 @@ class SettingsWindow(QWidget):
                 main_layout.addStretch()
 
         def _build_top_bar(self) -> QHBoxLayout:
+                self.top_bar_widget = TopBar(
+                        show_settings_button=False
+                )
+
                 layout = QHBoxLayout()
-                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setContentsMargins(0, 0, 0, 0)
                 layout.setSpacing(0)
 
-                self.wifi_icon = WifiIcon()
-
-                layout.addWidget(
-                        self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addStretch()
+                layout.addWidget(self.top_bar_widget)
 
                 return layout
 
@@ -133,3 +131,6 @@ class SettingsWindow(QWidget):
                         self.audio_button.setText("Audio Alerts: ON")
                 else:
                         self.audio_button.setText("Audio Alerts: OFF")
+
+        def update_timestamp(self, timestamp: str) -> None:
+                self.top_bar_widget.set_timestamp(timestamp)

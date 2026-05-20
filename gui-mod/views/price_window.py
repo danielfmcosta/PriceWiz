@@ -1,5 +1,5 @@
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+from PySide6.QtGui import QFont, QPixmap
 from PySide6.QtWidgets import (
         QFrame,
         QHBoxLayout,
@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
         QWidget,
 )
 
-from views.components.top_bar import WifiIcon
+from views.components.top_bar import TopBar
 
 
 class PriceWindow(QWidget):
@@ -30,59 +30,118 @@ class PriceWindow(QWidget):
 
                 top_bar = self._build_top_bar()
                 main_layout.addLayout(top_bar)
-                main_layout.addStretch()
+
+                self._build_indicators_overlay()
 
                 self.price_circle = self._build_price_circle()
-                main_layout.addWidget(
-                        self.price_circle,
-                        alignment=Qt.AlignCenter,
-                )
+                self.price_circle.setParent(self)
+                self.price_circle.show()
+
                 main_layout.addStretch()
 
-                info_row = self._build_info_row()
-                main_layout.addLayout(info_row)
                 main_layout.addStretch()
+
+                self._build_price_move_overlay()
 
                 bottom_row = self._build_bottom_row()
                 main_layout.addLayout(bottom_row)
 
         def _build_top_bar(self) -> QHBoxLayout:
+                self.top_bar_widget = TopBar()
+
+                self.settings_button = self.top_bar_widget.settings_button
+
                 layout = QHBoxLayout()
-                layout.setContentsMargins(4, 0, 4, 0)
+                layout.setContentsMargins(0, 0, 0, 0)
                 layout.setSpacing(0)
 
-                self.wifi_icon = WifiIcon()
-
-                self.settings_button = QPushButton("⚙")
-                self.settings_button.setCursor(Qt.PointingHandCursor)
-                self.settings_button.setFlat(True)
-                self.settings_button.setStyleSheet(
-                        """
-                        QPushButton {
-                                color: white;
-                                background: transparent;
-                                border: none;
-                                font-size: 26px;
-                                padding: 0px;
-                        }
-                        QPushButton:hover {
-                                color: #dddddd;
-                        }
-                        """
-                )
-                self.settings_button.setFixedSize(34, 34)
-
-                layout.addWidget(
-                        self.wifi_icon,
-                        alignment=Qt.AlignLeft | Qt.AlignTop,
-                )
-                layout.addStretch()
-                layout.addWidget(
-                        self.settings_button,
-                        alignment=Qt.AlignRight | Qt.AlignTop,
-                )
+                layout.addWidget(self.top_bar_widget)
 
                 return layout
+
+        def _build_indicators_overlay(self) -> None:
+                self.weather_widget = QWidget(self)
+                self.weather_widget.setStyleSheet("background: transparent;")
+                self.weather_widget.setGeometry(32, 82, 150, 110)
+
+                self.weather_icon_label = QLabel()
+                self.weather_icon_label.setFixedSize(60, 60)
+                self.weather_icon_label.setStyleSheet("background: transparent;")
+                self.weather_icon_label.setScaledContents(True)
+
+                self.weather_current_label = QLabel("--°C")
+                self.weather_current_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+                self.weather_current_label.setFont(
+                        QFont("Arial", 18, QFont.Bold)
+                )
+                self.weather_current_label.setAlignment(Qt.AlignCenter)
+
+                left_weather_layout = QVBoxLayout()
+                left_weather_layout.setContentsMargins(0, 0, 0, 0)
+                left_weather_layout.setSpacing(4)
+                left_weather_layout.addWidget(
+                        self.weather_icon_label,
+                        alignment=Qt.AlignCenter,
+                )
+                left_weather_layout.addWidget(
+                        self.weather_current_label,
+                        alignment=Qt.AlignCenter,
+                )
+
+                left_weather_widget = QWidget()
+                left_weather_widget.setStyleSheet("background: transparent;")
+                left_weather_widget.setLayout(left_weather_layout)
+
+                self.weather_limits_label = QLabel("--°C\n--°C")
+                self.weather_limits_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+                self.weather_limits_label.setFont(
+                        QFont("Arial", 16, QFont.Bold)
+                )
+                self.weather_limits_label.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+                self.weather_limits_label.setContentsMargins(0, 6, 0, 0)
+
+                weather_layout = QHBoxLayout()
+                weather_layout.setContentsMargins(0, 0, 0, 0)
+                weather_layout.setSpacing(12)
+                weather_layout.addWidget(left_weather_widget)
+                weather_layout.addWidget(self.weather_limits_label)
+                self.weather_widget.setLayout(weather_layout)
+
+                self.co2_widget = QWidget(self)
+                self.co2_widget.setStyleSheet("background: transparent;")
+                self.co2_widget.setGeometry(570, 68, 210, 130)
+
+                self.co2_title_label = QLabel("CO2 INDEX: --")
+                self.co2_title_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+                self.co2_title_label.setFont(
+                        QFont("Arial", 16, QFont.Bold)
+                )
+                self.co2_title_label.setAlignment(Qt.AlignCenter)
+
+                self.co2_icon_label = QLabel()
+                self.co2_icon_label.setFixedSize(82, 82)
+                self.co2_icon_label.setStyleSheet("background: transparent;")
+                self.co2_icon_label.setScaledContents(True)
+
+                co2_layout = QVBoxLayout()
+                co2_layout.setContentsMargins(0, 0, 0, 0)
+                co2_layout.setSpacing(2)
+                co2_layout.addWidget(
+                        self.co2_title_label,
+                        alignment=Qt.AlignCenter,
+                )
+                co2_layout.addWidget(
+                        self.co2_icon_label,
+                        alignment=Qt.AlignCenter,
+                )
+
+                self.co2_widget.setLayout(co2_layout)
 
         def _build_price_circle(self) -> QFrame:
                 circle = QFrame()
@@ -125,31 +184,17 @@ class PriceWindow(QWidget):
 
                 return circle
 
-        def _build_info_row(self) -> QHBoxLayout:
-                layout = QHBoxLayout()
-                layout.setContentsMargins(18, 0, 18, 0)
-                layout.setSpacing(8)
-
-                self.info_prefix_label = QLabel(
-                        "Next Price Change:"
-                )
+        def _build_price_move_overlay(self) -> None:
+                self.info_prefix_label = QLabel(self)
                 self.info_prefix_label.setStyleSheet(
                         "color: white; background: transparent;"
                 )
-                self.info_prefix_label.setFont(QFont("Arial", 26))
-
-                self.info_value_label = QLabel("3 hours")
-                self.info_value_label.setStyleSheet(
-                        "color: #d14a4a; background: transparent;"
+                self.info_prefix_label.setFont(QFont("Arial", 16, QFont.Bold))
+                self.info_prefix_label.setAlignment(
+                        Qt.AlignCenter
                 )
-                self.info_value_label.setFont(QFont("Arial", 26))
-
-                layout.addStretch()
-                layout.addWidget(self.info_prefix_label)
-                layout.addWidget(self.info_value_label)
-                layout.addStretch()
-
-                return layout
+                self.info_prefix_label.setWordWrap(True)
+                self.info_prefix_label.setText("Next price move")
 
         def _build_bottom_row(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
@@ -203,6 +248,58 @@ class PriceWindow(QWidget):
                 self._set_circle_color(current_erse_color)
                 self._set_upcoming_label(upcoming_sub_label)
 
+        def update_weather(
+                self,
+                curr: int,
+                high: int,
+                low: int,
+                icon_path: str,
+        ) -> None:
+                self.weather_current_label.setText(
+                        f"{curr}°C"
+                )
+
+                self.weather_limits_label.setText(
+                        f"{high}°C\n{low}°C"
+                )
+
+                pixmap = QPixmap(icon_path)
+
+                if not pixmap.isNull():
+                        self.weather_icon_label.setPixmap(
+                                pixmap.scaled(
+                                        60,
+                                        60,
+                                        Qt.KeepAspectRatio,
+                                        Qt.SmoothTransformation,
+                                )
+                        )
+                else:
+                        self.weather_icon_label.clear()
+
+        def update_co2(
+                self,
+                index: int,
+                icon_path: str,
+        ) -> None:
+                self.co2_title_label.setText(
+                        f"CO2 INDEX: {index}"
+                )
+
+                pixmap = QPixmap(icon_path)
+
+                if not pixmap.isNull():
+                        self.co2_icon_label.setPixmap(
+                                pixmap.scaled(
+                                        82,
+                                        82,
+                                        Qt.KeepAspectRatio,
+                                        Qt.SmoothTransformation,
+                                )
+                        )
+                else:
+                        self.co2_icon_label.clear()
+
         def _set_circle_color(self, color_name: str) -> None:
                 color_map = {
                         "green": "#39d07a",
@@ -226,5 +323,49 @@ class PriceWindow(QWidget):
                 )
 
         def _set_upcoming_label(self, text: str) -> None:
-                self.info_prefix_label.setText(text)
-                self.info_value_label.setText("")
+                formatted = text
+
+                if " at " in text:
+                        first, second = text.split(" at ", 1)
+                        formatted = f"{first}\nat {second}"
+
+                self.info_prefix_label.setText(formatted)
+
+        def update_timestamp(self, timestamp: str) -> None:
+                self.top_bar_widget.set_timestamp(timestamp)
+        
+        def resizeEvent(self, event) -> None:
+                super().resizeEvent(event)
+
+                if hasattr(self, "price_circle"):
+                        circle_width = self.price_circle.width()
+                        circle_height = self.price_circle.height()
+
+                        self.price_circle.move(
+                                (self.width() - circle_width) // 2,
+                                (self.height() - circle_height) // 2,
+                        )
+
+                if hasattr(self, "weather_widget"):
+                        self.weather_widget.setGeometry(
+                                32,
+                                82,
+                                150,
+                                110,
+                        )
+
+                if hasattr(self, "co2_widget"):
+                        self.co2_widget.setGeometry(
+                                self.width() - 240,
+                                68,
+                                210,
+                                130,
+                        )
+                
+                if hasattr(self, "info_prefix_label"):
+                        self.info_prefix_label.setGeometry(
+                                self.width() - 290,
+                                self.height() - 165,
+                                310,
+                                100,
+                        )
