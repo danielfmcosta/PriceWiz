@@ -138,13 +138,10 @@ class WifiWindow(QWidget):
                 self.refresh_wifi_status()
 
         def _open_wifi_settings(self) -> None:
-                self.hide()
-
                 opened = self.system_actions.open_wifi_settings()
 
                 if not opened:
                         print("Could not open Wi-Fi settings.")
-                        self.show()
 
         def refresh_wifi_status(self) -> None:
                 wifi_enabled = self.system_actions.is_wifi_enabled()

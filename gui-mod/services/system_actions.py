@@ -174,17 +174,20 @@ class SystemActions:
                                 check=False,
                         )
 
-                        subprocess.Popen(
-                                [
-                                        "nm-connection-editor",
-                                        "--geometry",
-                                        "800x430+0+0",
-                                ],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
+                        print("Opening nm-connection-editor...")
+
+                        process = subprocess.Popen(
+                                ["nm-connection-editor"],
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE,
+                                text=True,
                         )
 
                         return True
+
+                except FileNotFoundError:
+                        print("nm-connection-editor not found.")
+                        return False
 
                 except Exception as exc:
                         print(f"Wi-Fi settings error: {exc}")
