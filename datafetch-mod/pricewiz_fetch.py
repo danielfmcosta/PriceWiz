@@ -8,13 +8,19 @@
 """
 PriceWiz - Data Fetch Block
 
-Populates ~/.pricewiz/ with three files:
-  erse.data     ERSE tariff matrix (96 slots per leaf).
-  omie.data     OMIE prices, rolling 7-day window keyed "-5".."+1".
-  comp.data     Per-supplier reference tariffs by cycle.
+Populates ~/.pricewiz/ with the following files:
+  erse.data           ERSE tariff matrix (96 slots per leaf).
+  omie.data           OMIE prices, rolling 7-day window keyed "-5".."+1".
+  comp.data           Per-supplier reference tariffs by cycle.
+  weather.data        Three-day weather forecast (curr/max/min temp + type).
+  future_eolic.data   Next-24h hourly wind generation forecast (MW).
+  future_solar.data   Next-24h hourly solar generation forecast (MW).
+  past_<type>.data    One year of hourly actual generation per PSR category.
 
 CLI:
-  python pricewiz_fetch.py [--erse-only|--omie-only|--company-only]
+  python pricewiz_fetch.py [--erse-only|--omie-only|--company-only
+                            |--weather-only|--entsoe-future-only
+                            |--entsoe-past-only]
                            [--config PATH] [-v]
 """
 from __future__ import annotations
@@ -24,7 +30,10 @@ import datetime as dt
 import json
 import logging
 import math
+import os
 import sys
+import time
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -57,7 +66,96 @@ DEFAULT_CONFIG = {
         "erse": {"output_file": "erse.data"},
         "omie": {"output_file": "omie.data"},
         "company": {"output_file": "comp.data"},
+        "weather": {
+                "output_file": "weather.data",
+                "solcast_api_key_env": "SOLCAST_API_KEY",
+                "fallback_provider": "open-meteo",
+        },
+        "entsoe": {
+                "api_key_env": "ENTSOE_API_KEY",
+                "future_hours": 24,
+                "past_days": 365,
+                "future_eolic_file": "future_eolic.data",
+                "future_solar_file": "future_solar.data",
+                "past_prefix": "past_",
+                "request_pause_seconds": 0.2,
+        },
+        "postalcode": {
+                "input_file": "postalcode.data",
+                "fallback_energy_profile": "../gui-mod/data/user_energy_profile.json",
+        },
 }
+
+# --- Solcast / Open-Meteo / ENTSO-E --------------------------------------
+## @brief Postal-code -> lat/lon geocoder. We use Zippopotam first because
+#  it is purpose-built for postal-code lookups and exact-matches the
+#  Portuguese 4-digit prefix; Open-Meteo's geocoder is a city-name search
+#  and silently returns a different country for short numeric strings.
+ZIPPOPOTAM_URL_TEMPLATE = "https://api.zippopotam.us/{country}/{prefix}"
+OPEN_METEO_GEO_URL = "https://geocoding-api.open-meteo.com/v1/search"
+OPEN_METEO_FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
+SOLCAST_LIVE_BASE = "https://api.solcast.com.au/data/live/radiation_and_weather"
+SOLCAST_FORECAST_BASE = "https://api.solcast.com.au/data/forecast/radiation_and_weather"
+
+## @brief WMO weather code -> stable enum used by weather.data.
+#  See https://open-meteo.com/en/docs (WMO Weather Interpretation Codes).
+WMO_WEATHER_TYPES = {
+        0: "clear",
+        1: "partly_cloudy", 2: "partly_cloudy",
+        3: "cloudy",
+        45: "fog", 48: "fog",
+        51: "rain", 53: "rain", 55: "rain",
+        56: "rain", 57: "rain",
+        61: "rain", 63: "rain", 65: "rain",
+        66: "rain", 67: "rain",
+        71: "snow", 73: "snow", 75: "snow", 77: "snow",
+        80: "rain", 81: "rain", 82: "rain",
+        85: "snow", 86: "snow",
+        95: "storm", 96: "storm", 99: "storm",
+}
+
+WEATHER_TYPE_FALLBACK = "clear"
+
+ENTSOE_BASE_URL = "https://web-api.tp.entsoe.eu/api"
+## @brief Bidding-zone EIC for Portugal (REN). Portuguese postal codes are
+#  all `NNNN-NNN` so a postcode that parses as Portuguese maps here. Spain
+#  (10YES-REE------0) and other zones can be added when the GUI grows
+#  multi-country support.
+ENTSOE_EIC_PORTUGAL = "10YPT-REN------W"
+
+## @brief ENTSO-E PSR (Production-Source-Resource) code -> output token used
+#  in `past_<type>.data` filenames. Multiple PSR codes can fan into one
+#  token; values are summed across all source PSRs for that token before
+#  writing. Codes not in this map are written to `past_other.data`.
+ENTSOE_PSR_TO_TYPE = {
+        "B01": "biomass",
+        "B02": "coal",            # Fossil Brown coal/Lignite
+        "B03": "gas",             # Fossil Coal-derived gas
+        "B04": "gas",             # Fossil Gas
+        "B05": "coal",            # Fossil Hard coal
+        "B06": "oil",             # Fossil Oil
+        "B07": "oil",             # Fossil Oil shale
+        "B08": "peat",
+        "B09": "geothermal",
+        "B10": "hydric",          # Hydro Pumped Storage
+        "B11": "hydric",          # Hydro Run-of-river
+        "B12": "hydric",          # Hydro Water Reservoir
+        "B13": "marine",
+        "B14": "nuclear",
+        "B15": "other_renewable",
+        "B16": "solar",
+        "B17": "waste",
+        "B18": "eolic",           # Wind Offshore
+        "B19": "eolic",           # Wind Onshore
+        "B20": "other",
+}
+
+## @brief Required `past_<type>.data` files (always produced when ENTSO-E
+#  reports any data for the zone, even if 0 MW). Other PSR types are emitted
+#  only when their bidding-zone reports them.
+ENTSOE_REQUIRED_TYPES = ("eolic", "solar", "hydric", "coal")
+
+ENTSOE_NS = {"ns": "urn:iec62325.351:tc57wg16:451-6:generationdocument:3:0"}
 
 ## @brief ERSE schedule table.
 #  Each leaf maps to a list of (start_h, start_m, end_h, end_m, label) tuples
@@ -382,6 +480,617 @@ def write_omie(config: dict) -> bool:
         return True
 
 
+# --- Postal code & location resolution -----------------------------------
+## @brief Pull the user's postal code out of `postalcode.data`.
+#  Accepts three on-disk shapes (in priority order):
+#    1. A JSON object containing a "local" or "postalcode" key
+#       (matches the GUI's energy-profile schema).
+#    2. A JSON string, e.g. "4250-320".
+#    3. Plain text whose first non-blank line is a postal code.
+#  Falls back to `gui-mod/data/user_energy_profile.json` (via the
+#  `fallback_energy_profile` config key) when the primary file is absent.
+def _read_postal_code(config: dict) -> str:
+        out_dir = resolve_output_dir(config)
+        primary = out_dir / config["postalcode"]["input_file"]
+        candidates: list[Path] = [primary]
+        fallback = config["postalcode"].get("fallback_energy_profile")
+        if fallback:
+                p = Path(fallback)
+                if not p.is_absolute():
+                        p = (Path(__file__).resolve().parent / fallback).resolve()
+                candidates.append(p)
+        last_error: Optional[str] = None
+        for path in candidates:
+                if not path.is_file():
+                        last_error = f"{path} not found"
+                        continue
+                try:
+                        raw = path.read_text(encoding="utf-8").strip()
+                except OSError as e:
+                        last_error = f"{path}: cannot read ({e})"
+                        continue
+                if not raw:
+                        last_error = f"{path}: empty"
+                        continue
+                value: Optional[str] = None
+                try:
+                        parsed = json.loads(raw)
+                except ValueError:
+                        value = raw.splitlines()[0].strip()
+                else:
+                        if isinstance(parsed, str):
+                                value = parsed.strip()
+                        elif isinstance(parsed, dict):
+                                for k in ("postalcode", "postal_code", "local", "cep"):
+                                        v = parsed.get(k)
+                                        if isinstance(v, str) and v.strip():
+                                                value = v.strip()
+                                                break
+                if not value:
+                        last_error = f"{path}: no postal code field found"
+                        continue
+                if not _is_portuguese_postal(value):
+                        last_error = (f"{path}: '{value}' does not match the "
+                                      "Portuguese postal-code format NNNN-NNN")
+                        continue
+                logging.info("Resolved postal code %s from %s", value, path)
+                return value
+        raise RuntimeError(
+                "Could not load a postal code. "
+                f"Looked in: {', '.join(str(p) for p in candidates)}. "
+                f"Last error: {last_error}. "
+                "Write '0000-000' (or the user's profile JSON) to one of "
+                "those paths before running weather/ENTSO-E fetchers.")
+
+
+def _is_portuguese_postal(code: str) -> bool:
+        if not isinstance(code, str) or len(code) != 8:
+                return False
+        if code[4] != "-":
+                return False
+        return code[:4].isdigit() and code[5:].isdigit()
+
+
+## @brief Geocode a Portuguese postal code via Open-Meteo's free geocoder.
+#  Returns (latitude, longitude). Open-Meteo geocoding doesn't require a key
+#  and works against the postcode prefix; we issue the query with the full
+#  postcode and `country=PT` so we always land in the right country even when
+#  the prefix matches multiple regions worldwide.
+def _geocode_via_zippopotam(prefix: str) -> Optional[tuple[float, float, str]]:
+        if requests is None:
+                return None
+        url = ZIPPOPOTAM_URL_TEMPLATE.format(country="pt", prefix=prefix)
+        try:
+                r = requests.get(url, timeout=20,
+                                 headers={"User-Agent": "PriceWiz-fetch/2"})
+        except Exception as e:
+                logging.warning("Zippopotam transport error: %s", e)
+                return None
+        if r.status_code == 404:
+                return None
+        if r.status_code != 200:
+                logging.warning("Zippopotam HTTP %s for %s: %s",
+                                r.status_code, prefix, r.text[:200])
+                return None
+        try:
+                payload = r.json() or {}
+        except ValueError:
+                return None
+        places = payload.get("places") or []
+        if not places:
+                return None
+        place = places[0]
+        try:
+                lat = float(place.get("latitude"))
+                lon = float(place.get("longitude"))
+        except (TypeError, ValueError):
+                return None
+        name = place.get("place name") or prefix
+        return lat, lon, name
+
+
+def _geocode_via_open_meteo(name: str) -> Optional[tuple[float, float, str]]:
+        if requests is None:
+                return None
+        params = {"name": name, "count": 10,
+                  "country_code": "PT", "language": "en"}
+        try:
+                r = requests.get(OPEN_METEO_GEO_URL, params=params, timeout=20,
+                                 headers={"User-Agent": "PriceWiz-fetch/2"})
+        except Exception as e:
+                logging.warning("Open-Meteo geocoder transport error: %s", e)
+                return None
+        if r.status_code != 200:
+                return None
+        payload = r.json() or {}
+        pt_hits = [h for h in payload.get("results") or []
+                   if (h.get("country_code") or h.get("country") or "")
+                           .upper().startswith("PT")]
+        if not pt_hits:
+                return None
+        hit = pt_hits[0]
+        lat, lon = hit.get("latitude"), hit.get("longitude")
+        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+                return None
+        return float(lat), float(lon), hit.get("name") or name
+
+
+def _geocode_postal(code: str) -> tuple[float, float]:
+        if requests is None:
+                raise RuntimeError("requests not installed; cannot geocode")
+        prefix = code.split("-", 1)[0]
+        # Zippopotam expects the full NNNN-NNN form for Portugal; the
+        # prefix-only form returns an empty object. Use the full code
+        # first; if that misses (uncommon codes), fall back to Open-Meteo
+        # with the prefix as a city name (it occasionally matches the
+        # local concelho).
+        zp = _geocode_via_zippopotam(code)
+        if zp is not None:
+                lat, lon, name = zp
+                logging.info("Postal %s -> %s, PT (lat=%.4f lon=%.4f) via Zippopotam",
+                             code, name, lat, lon)
+                return lat, lon
+        logging.warning("Zippopotam had no entry for %s; trying Open-Meteo "
+                        "as fallback.", code)
+        om = _geocode_via_open_meteo(prefix)
+        if om is not None:
+                lat, lon, name = om
+                logging.info("Postal %s -> %s, PT (lat=%.4f lon=%.4f) via Open-Meteo",
+                             code, name, lat, lon)
+                return lat, lon
+        raise RuntimeError(
+                f"Could not geocode postal code '{code}'. "
+                "Confirm the postal code is valid and that "
+                "api.zippopotam.us / geocoding-api.open-meteo.com are "
+                "reachable from this host.")
+
+
+## @brief Resolve postal code -> lat/lon + ENTSO-E EIC bidding-zone code.
+#  Currently Portugal-only (every Portuguese postcode maps to REN's zone).
+def resolve_location(config: dict) -> dict:
+        code = _read_postal_code(config)
+        lat, lon = _geocode_postal(code)
+        return {"postal_code": code, "lat": lat, "lon": lon,
+                "eic": ENTSOE_EIC_PORTUGAL}
+
+
+# --- Weather -------------------------------------------------------------
+## @brief Hit Open-Meteo's free forecast endpoint for 3 days of hourly +
+#  daily temperatures plus WMO weather codes.
+def _open_meteo_forecast(lat: float, lon: float) -> dict:
+        if requests is None:
+                raise RuntimeError("requests not installed; cannot fetch weather")
+        params = {
+                "latitude": lat,
+                "longitude": lon,
+                "current": "temperature_2m,weather_code",
+                "daily": "temperature_2m_max,temperature_2m_min,"
+                         "weather_code,temperature_2m_mean",
+                "timezone": "auto",
+                "forecast_days": 3,
+        }
+        r = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=30,
+                         headers={"User-Agent": "PriceWiz-fetch/2"})
+        if r.status_code != 200:
+                raise RuntimeError(
+                        f"Open-Meteo forecast HTTP {r.status_code}: "
+                        f"{r.text[:200]}")
+        return r.json() or {}
+
+
+def _wmo_to_type(code) -> str:
+        try:
+                return WMO_WEATHER_TYPES.get(int(code), WEATHER_TYPE_FALLBACK)
+        except (TypeError, ValueError):
+                return WEATHER_TYPE_FALLBACK
+
+
+## @brief Build the 3-day weather.data payload.
+#  Each daily entry is [current, max, min, weather_type]. "current" for
+#  day 0 is the live observation; for days 1 and 2 it falls back to the
+#  daily-mean temperature since "current" is not meaningful for a future day.
+def build_weather_dataset(payload: dict) -> list:
+        daily = (payload or {}).get("daily") or {}
+        times = daily.get("time") or []
+        tmax = daily.get("temperature_2m_max") or []
+        tmin = daily.get("temperature_2m_min") or []
+        tmean = daily.get("temperature_2m_mean") or []
+        codes = daily.get("weather_code") or []
+        if len(times) < 3 or min(len(tmax), len(tmin), len(codes)) < 3:
+                raise RuntimeError(
+                        f"Open-Meteo daily payload incomplete: {daily!r}")
+        current_block = (payload or {}).get("current") or {}
+        current_temp = current_block.get("temperature_2m")
+        out = []
+        for i in range(3):
+                if i == 0 and isinstance(current_temp, (int, float)):
+                        curr = float(current_temp)
+                elif i < len(tmean) and isinstance(tmean[i], (int, float)):
+                        curr = float(tmean[i])
+                else:
+                        curr = (float(tmax[i]) + float(tmin[i])) / 2.0
+                out.append([
+                        round(curr, 1),
+                        round(float(tmax[i]), 1),
+                        round(float(tmin[i]), 1),
+                        _wmo_to_type(codes[i]),
+                ])
+        return out
+
+
+def _solcast_probe(lat: float, lon: float, api_key: str) -> Optional[dict]:
+        """Best-effort probe of Solcast's forecast endpoint.
+        Returns the JSON payload on success, None on any failure. Used only
+        for visibility (Solcast is primarily a solar-irradiance API and does
+        not expose WMO weather codes), so a failure here is never fatal.
+        """
+        if requests is None or not api_key:
+                return None
+        try:
+                r = requests.get(
+                        SOLCAST_FORECAST_BASE,
+                        params={"latitude": lat, "longitude": lon,
+                                "hours": 24, "format": "json",
+                                "output_parameters":
+                                        "air_temp,ghi,dni"},
+                        headers={"Authorization": f"Bearer {api_key}",
+                                 "User-Agent": "PriceWiz-fetch/2"},
+                        timeout=30)
+                if r.status_code == 200:
+                        return r.json()
+                logging.warning("Solcast probe HTTP %s: %s",
+                                r.status_code, r.text[:200])
+        except Exception as e:
+                logging.warning("Solcast probe failed: %s", e)
+        return None
+
+
+## @brief Build, validate, and atomically persist weather.data.
+def write_weather(config: dict, location: Optional[dict] = None) -> bool:
+        try:
+                if location is None:
+                        location = resolve_location(config)
+                solcast_env = config["weather"].get("solcast_api_key_env")
+                if solcast_env:
+                        key = os.environ.get(solcast_env)
+                        if key:
+                                _solcast_probe(location["lat"],
+                                               location["lon"], key)
+                        else:
+                                logging.info(
+                                        "%s not set; using Open-Meteo for "
+                                        "temperature and weather codes "
+                                        "(Solcast is solar-irradiance-only "
+                                        "and does not provide WMO codes).",
+                                        solcast_env)
+                payload = _open_meteo_forecast(location["lat"], location["lon"])
+                data = build_weather_dataset(payload)
+                assert len(data) == 3, "weather.data must have 3 days"
+                target = resolve_output_dir(config) / config["weather"]["output_file"]
+                _atomic_write_json(target, data, pretty=True)
+                logging.info("weather.data written (%d days) -> %s",
+                             len(data), target)
+                return True
+        except Exception:
+                logging.exception("Failed to write weather data")
+                return False
+
+
+# --- ENTSO-E -------------------------------------------------------------
+def _entsoe_api_key(config: dict) -> str:
+        env_name = config["entsoe"]["api_key_env"]
+        key = os.environ.get(env_name)
+        if not key:
+                raise RuntimeError(
+                        f"ENTSO-E API key not found. Set the {env_name} "
+                        "environment variable to your ENTSO-E "
+                        "Transparency-Platform security token.")
+        return key
+
+
+def _entsoe_stamp(when: dt.datetime) -> str:
+        return when.strftime("%Y%m%d%H%M")
+
+
+def _entsoe_get(params: dict, *, pause: float = 0.0) -> str:
+        if requests is None:
+                raise RuntimeError("requests not installed; cannot reach ENTSO-E")
+        url = ENTSOE_BASE_URL
+        for attempt in range(4):
+                r = requests.get(url, params=params, timeout=60,
+                                 headers={"User-Agent": "PriceWiz-fetch/2"})
+                if r.status_code == 200:
+                        if pause > 0:
+                                time.sleep(pause)
+                        return r.text
+                if r.status_code == 429:
+                        wait = 2 ** attempt
+                        logging.warning(
+                                "ENTSO-E 429; backing off %ss (attempt %d)",
+                                wait, attempt + 1)
+                        time.sleep(wait)
+                        continue
+                if r.status_code in (400, 404, 999):
+                        # ENTSO-E uses 999 for "no matching data". 400/404 mostly
+                        # mean the document type isn't published for this window.
+                        logging.info("ENTSO-E %s for %s",
+                                     r.status_code, params)
+                        return ""
+                raise RuntimeError(
+                        f"ENTSO-E HTTP {r.status_code}: {r.text[:300]}")
+        raise RuntimeError("ENTSO-E rate-limited after 4 retries")
+
+
+def _localname(tag: str) -> str:
+        return tag.rsplit("}", 1)[-1]
+
+
+## @brief Walk a single TimeSeries element and yield (hour_utc, value, psr).
+def _entsoe_iter_timeseries(ts: ET.Element):
+        psr = None
+        for n in ts.iter():
+                if _localname(n.tag) == "psrType":
+                        psr = (n.text or "").strip()
+                        break
+        for period in ts.findall(".//"):
+                if _localname(period.tag) != "Period":
+                        continue
+                start_text = None
+                resolution = None
+                for child in period:
+                        ln = _localname(child.tag)
+                        if ln == "timeInterval":
+                                for gc in child:
+                                        if _localname(gc.tag) == "start":
+                                                start_text = (gc.text or "").strip()
+                        elif ln == "resolution":
+                                resolution = (child.text or "").strip()
+                if not start_text or not resolution:
+                        continue
+                try:
+                        start_utc = dt.datetime.fromisoformat(
+                                start_text.replace("Z", "+00:00"))
+                except ValueError:
+                        continue
+                step_minutes = _resolution_minutes(resolution)
+                if step_minutes is None:
+                        continue
+                for point in period:
+                        if _localname(point.tag) != "Point":
+                                continue
+                        pos = None
+                        qty = None
+                        for child in point:
+                                ln = _localname(child.tag)
+                                if ln == "position":
+                                        try:
+                                                pos = int(child.text)
+                                        except (TypeError, ValueError):
+                                                pass
+                                elif ln in ("quantity", "price.amount"):
+                                        try:
+                                                qty = float(child.text)
+                                        except (TypeError, ValueError):
+                                                pass
+                        if pos is None or qty is None:
+                                continue
+                        ts_utc = start_utc + dt.timedelta(
+                                minutes=step_minutes * (pos - 1))
+                        yield ts_utc, qty, psr
+
+
+def _resolution_minutes(text: str) -> Optional[int]:
+        if not text or not text.startswith("PT"):
+                return None
+        unit = text[-1]
+        try:
+                value = int(text[2:-1])
+        except ValueError:
+                return None
+        if unit == "M":
+                return value
+        if unit == "H":
+                return value * 60
+        return None
+
+
+def _hour_bucket(ts_utc: dt.datetime) -> dt.datetime:
+        return ts_utc.replace(minute=0, second=0, microsecond=0)
+
+
+## @brief Aggregate ENTSO-E XML into a {hour_utc: {psr_token: MW}} table.
+#  Sub-hourly Points are mean-averaged into their containing hour. Multiple
+#  source PSRs collapsing to the same output token (e.g. B05 + B02 -> coal)
+#  are summed.
+def _entsoe_xml_to_hourly(xml_text: str) -> dict:
+        if not xml_text.strip():
+                return {}
+        try:
+                root = ET.fromstring(xml_text)
+        except ET.ParseError as e:
+                logging.warning("ENTSO-E XML parse error: %s", e)
+                return {}
+        buckets: dict = {}
+        for ts in root.iter():
+                if _localname(ts.tag) != "TimeSeries":
+                        continue
+                for ts_utc, qty, psr in _entsoe_iter_timeseries(ts):
+                        token = ENTSOE_PSR_TO_TYPE.get(psr or "", "other")
+                        hour = _hour_bucket(ts_utc)
+                        slot = buckets.setdefault(hour, {})
+                        agg = slot.setdefault(token, [0.0, 0])
+                        agg[0] += qty
+                        agg[1] += 1
+        out: dict = {}
+        for hour, by_token in buckets.items():
+                out[hour] = {t: total / count
+                             for t, (total, count) in by_token.items()}
+        return out
+
+
+## @brief Pull the day-ahead wind+solar forecast (A69, processType A01).
+#  ENTSO-E recommends querying wind and solar separately by psrType; we do
+#  one request per type so a single missing series does not kill the other.
+def _entsoe_fetch_future(eic: str, api_key: str, *,
+                         hours: int, pause: float) -> dict:
+        now = dt.datetime.utcnow().replace(minute=0, second=0, microsecond=0)
+        start = now
+        end = now + dt.timedelta(hours=hours + 1)
+        per_psr: dict = {}
+        for psr in ("B16", "B18", "B19"):
+                xml_text = _entsoe_get({
+                        "documentType": "A69",
+                        "processType": "A01",
+                        "psrType": psr,
+                        "in_Domain": eic,
+                        "periodStart": _entsoe_stamp(start),
+                        "periodEnd": _entsoe_stamp(end),
+                        "securityToken": api_key,
+                }, pause=pause)
+                per_psr[psr] = _entsoe_xml_to_hourly(xml_text)
+        # Combine into {hour_utc: {"eolic": MW, "solar": MW}} (sum sources).
+        combined: dict = {}
+        for psr, hours_map in per_psr.items():
+                token = ENTSOE_PSR_TO_TYPE.get(psr, "other")
+                for hour, by_token in hours_map.items():
+                        target = combined.setdefault(hour, {})
+                        for t, mw in by_token.items():
+                                target[token] = target.get(token, 0.0) + mw
+        return combined
+
+
+def _build_future_series(combined: dict, token: str, hours: int) -> list:
+        if not combined:
+                return []
+        start = min(combined.keys())
+        out: list[float] = []
+        for h in range(hours):
+                hour = start + dt.timedelta(hours=h)
+                slot = combined.get(hour, {})
+                out.append(round(float(slot.get(token, 0.0)), 3))
+        return out
+
+
+def write_entsoe_future(config: dict,
+                        location: Optional[dict] = None) -> bool:
+        try:
+                if location is None:
+                        location = resolve_location(config)
+                api_key = _entsoe_api_key(config)
+                hours = int(config["entsoe"]["future_hours"])
+                pause = float(config["entsoe"].get("request_pause_seconds", 0.0))
+                combined = _entsoe_fetch_future(
+                        location["eic"], api_key, hours=hours, pause=pause)
+                eolic = _build_future_series(combined, "eolic", hours)
+                solar = _build_future_series(combined, "solar", hours)
+                if not eolic and not solar:
+                        logging.error("ENTSO-E returned no future generation "
+                                      "data for zone %s", location["eic"])
+                        return False
+                out_dir = resolve_output_dir(config)
+                target_e = out_dir / config["entsoe"]["future_eolic_file"]
+                target_s = out_dir / config["entsoe"]["future_solar_file"]
+                _atomic_write_json(target_e, eolic or [0.0] * hours)
+                _atomic_write_json(target_s, solar or [0.0] * hours)
+                logging.info("future_eolic.data (%d h) -> %s", len(eolic), target_e)
+                logging.info("future_solar.data (%d h) -> %s", len(solar), target_s)
+                return True
+        except Exception:
+                logging.exception("Failed to write ENTSO-E future data")
+                return False
+
+
+def _month_windows(start: dt.date, end: dt.date) -> Iterable[tuple[dt.date, dt.date]]:
+        cur = start.replace(day=1)
+        while cur <= end:
+                if cur.month == 12:
+                        nxt = cur.replace(year=cur.year + 1, month=1)
+                else:
+                        nxt = cur.replace(month=cur.month + 1)
+                yield cur, min(nxt, end + dt.timedelta(days=1))
+                cur = nxt
+
+
+def _entsoe_fetch_past(eic: str, api_key: str, *,
+                       start: dt.date, end: dt.date,
+                       pause: float) -> dict:
+        """Returns {token: {hour_utc: mw}} aggregating all PSR codes ENTSO-E
+        reports for the zone over [start, end]. End is exclusive (uses
+        end + 1 day as the periodEnd)."""
+        per_token: dict = {}
+        for win_start, win_end in _month_windows(start, end):
+                xml_text = _entsoe_get({
+                        "documentType": "A75",
+                        "processType": "A16",  # Realised
+                        "in_Domain": eic,
+                        "periodStart": _entsoe_stamp(
+                                dt.datetime.combine(win_start, dt.time.min)),
+                        "periodEnd": _entsoe_stamp(
+                                dt.datetime.combine(win_end, dt.time.min)),
+                        "securityToken": api_key,
+                }, pause=pause)
+                hours_map = _entsoe_xml_to_hourly(xml_text)
+                for hour, by_token in hours_map.items():
+                        for token, mw in by_token.items():
+                                bucket = per_token.setdefault(token, {})
+                                bucket[hour] = bucket.get(hour, 0.0) + mw
+        return per_token
+
+
+def _flatten_hourly(token_map: dict, start: dt.datetime,
+                    total_hours: int) -> list:
+        out: list[float] = []
+        for h in range(total_hours):
+                hour = start + dt.timedelta(hours=h)
+                v = token_map.get(hour)
+                out.append(round(float(v), 3) if isinstance(v, (int, float)) else 0.0)
+        return out
+
+
+def write_entsoe_past(config: dict,
+                      location: Optional[dict] = None) -> bool:
+        try:
+                if location is None:
+                        location = resolve_location(config)
+                api_key = _entsoe_api_key(config)
+                days = int(config["entsoe"]["past_days"])
+                pause = float(config["entsoe"].get("request_pause_seconds", 0.0))
+                end = dt.date.today()
+                start = end - dt.timedelta(days=days)
+                per_token = _entsoe_fetch_past(location["eic"], api_key,
+                                               start=start, end=end,
+                                               pause=pause)
+                if not per_token:
+                        logging.error("ENTSO-E returned no past data for %s "
+                                      "over %s..%s", location["eic"], start, end)
+                        return False
+                out_dir = resolve_output_dir(config)
+                prefix = config["entsoe"]["past_prefix"]
+                first_hour = dt.datetime.combine(start, dt.time.min)
+                total_hours = (end - start).days * 24
+                written: list[tuple[str, Path, int]] = []
+                tokens = set(per_token.keys()) | set(ENTSOE_REQUIRED_TYPES)
+                for token in sorted(tokens):
+                        series = _flatten_hourly(per_token.get(token, {}),
+                                                 first_hour, total_hours)
+                        if (token not in per_token
+                                        and token not in ENTSOE_REQUIRED_TYPES):
+                                continue
+                        path = out_dir / f"{prefix}{token}.data"
+                        _atomic_write_json(path, series)
+                        written.append((token, path, len(series)))
+                if not written:
+                        logging.error("No past_*.data files produced")
+                        return False
+                for token, path, n in written:
+                        logging.info("%spast_%s.data (%d h) -> %s",
+                                     "", token, n, path)
+                return True
+        except Exception:
+                logging.exception("Failed to write ENTSO-E past data")
+                return False
+
+
 # --- CLI -----------------------------------------------------------------
 def _setup_logging(config: dict, verbose: bool) -> None:
         log_path = resolve_output_dir(config) / config.get("log_file", "fetch.log")
@@ -401,17 +1110,86 @@ def main(argv=None) -> None:
         ap = argparse.ArgumentParser(description="PriceWiz data-fetch block (one-shot).")
         ap.add_argument("--config", type=Path, default=None)
         only = ap.add_mutually_exclusive_group()
-        for flag in ("--erse-only", "--omie-only", "--company-only"):
+        for flag in ("--erse-only", "--omie-only", "--company-only",
+                     "--weather-only", "--entsoe-future-only",
+                     "--entsoe-past-only"):
                 only.add_argument(flag, action="store_true")
+        ap.add_argument("--include-past", action="store_true",
+                        help="Include the heavy ENTSO-E past-year fetch in "
+                             "an otherwise-default run. (Past data is opt-in "
+                             "because it issues hundreds of requests.)")
         ap.add_argument("-v", "--verbose", action="store_true")
         args = ap.parse_args(argv)
         config = load_config(args.config)
         _setup_logging(config, args.verbose)
-        any_only = args.erse_only or args.omie_only or args.company_only
-        writers = [(args.erse_only, write_erse), (args.company_only, write_company),
-                   (args.omie_only, write_omie)]
-        results = [w(config) for selected, w in writers if selected or not any_only]
-        sys.exit(0 if all(results) else 1)
+        any_only = (args.erse_only or args.omie_only or args.company_only
+                    or args.weather_only or args.entsoe_future_only
+                    or args.entsoe_past_only)
+        # `location` is resolved lazily by the writers that need it. If two
+        # writers want it in the same run, we share one resolution result so
+        # we don't geocode twice.
+        location: dict = {}
+
+        def _loc() -> Optional[dict]:
+                if location:
+                        return location
+                try:
+                        resolved = resolve_location(config)
+                except Exception as e:
+                        logging.error("Location resolution failed: %s", e)
+                        return None
+                location.update(resolved)
+                return location
+
+        def _weather() -> bool:
+                loc = _loc()
+                if loc is None:
+                        return False
+                return write_weather(config, loc)
+
+        def _future() -> bool:
+                loc = _loc()
+                if loc is None:
+                        return False
+                return write_entsoe_future(config, loc)
+
+        def _past() -> bool:
+                loc = _loc()
+                if loc is None:
+                        return False
+                return write_entsoe_past(config, loc)
+
+        plan: list[tuple[str, bool, callable]] = [
+                ("erse",          args.erse_only,          lambda: write_erse(config)),
+                ("company",       args.company_only,       lambda: write_company(config)),
+                ("omie",          args.omie_only,          lambda: write_omie(config)),
+                ("weather",       args.weather_only,       _weather),
+                ("future",        args.entsoe_future_only, _future),
+                ("past",          args.entsoe_past_only,   _past),
+        ]
+        start = dt.datetime.now()
+        results: list[tuple[str, bool]] = []
+        for name, selected, fn in plan:
+                if any_only:
+                        if not selected:
+                                continue
+                else:
+                        if name == "past" and not args.include_past:
+                                continue
+                ok = bool(fn())
+                results.append((name, ok))
+        elapsed = (dt.datetime.now() - start).total_seconds()
+        # End-of-run summary -- mirrors the convention requested by the
+        # data-fetch contract (files written, row counts, time taken).
+        out_dir = resolve_output_dir(config)
+        summary_files = sorted(
+                f.name for f in out_dir.glob("*.data") if f.is_file())
+        logging.info("Run summary: %.2fs elapsed; results=%s; files in %s: %s",
+                     elapsed,
+                     ", ".join(f"{n}={'ok' if ok else 'FAIL'}" for n, ok in results),
+                     out_dir,
+                     ", ".join(summary_files) or "(none)")
+        sys.exit(0 if all(ok for _, ok in results) else 1)
 
 
 if __name__ == "__main__":

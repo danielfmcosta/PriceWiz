@@ -9,5 +9,23 @@
   },
   "company": {
     "output_file": "comp.data"
+  },
+  "weather": {
+    "output_file": "weather.data",
+    "solcast_api_key_env": "SOLCAST_API_KEY",
+    "fallback_provider": "open-meteo"
+  },
+  "entsoe": {
+    "api_key_env": "ENTSOE_API_KEY",
+    "future_hours": 24,
+    "past_days": 365,
+    "future_eolic_file": "future_eolic.data",
+    "future_solar_file": "future_solar.data",
+    "past_prefix": "past_",
+    "request_pause_seconds": 0.2
+  },
+  "postalcode": {
+    "input_file": "postalcode.data",
+    "fallback_energy_profile": "../gui-mod/data/user_energy_profile.json"
   }
 }

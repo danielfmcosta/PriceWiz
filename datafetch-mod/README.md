@@ -16,6 +16,11 @@ with the lookup tables the Calculation block memory-maps.
 | `~/.pricewiz/erse.data` | ERSE tariff matrix (4 cycles × 2 seasons × 3 day-types × 96 slots) | Nested JSON per project README |
 | `~/.pricewiz/omie.data` | OMIE prices, rolling 7-day window keyed by relative day offset | `{"-5":[…96…], …, "0":[…], "+1":[…]}`; missing days zero-filled |
 | `~/.pricewiz/comp.data` | Per-supplier reference tariffs by cycle (EUR/kWh) | `{name: {SIMPLE, BI-PEAK, BI-VALLEY, TRI-PEAK, TRI-SHOULDER, TRI-VALLEY}}` (string values) |
+| `~/.pricewiz/weather.data` | Three-day weather forecast | `[[curr,max,min,type], …×3]`; `type` from `clear / partly_cloudy / cloudy / rain / snow / storm / fog` |
+| `~/.pricewiz/future_eolic.data` | Next-24h wind generation forecast (ENTSO-E A69) | List of 24 floats (MW), hour 0 = current UTC hour |
+| `~/.pricewiz/future_solar.data` | Next-24h solar generation forecast (ENTSO-E A69) | List of 24 floats (MW) |
+| `~/.pricewiz/past_<type>.data` | One year of hourly actual generation (ENTSO-E A75 / A16) per category | List of 8760 floats (MW); `<type>` is one of `eolic / solar / hydric / coal / gas / nuclear / biomass / oil / geothermal / waste / other_renewable / other` (whatever the zone reports) |
+| `~/.pricewiz/postalcode.data` | **Input** — single Portuguese postal code (`0000-000`) read by weather/ENTSO-E fetchers | Plain text or JSON (`"4250-320"`, `{"local":"4250-320"}`) |
 | `~/.pricewiz/fetch.log` | Log output | Plain text |
 
 Slot convention: in each day's vector, index `i ∈ [0, 96)` covers
@@ -62,13 +67,48 @@ which silently corrupted output once OMIE moved to a 15-minute market
 ## Run manually
 
 ```bash
-python pricewiz_fetch.py                       # all files, exit 0/1
+python pricewiz_fetch.py                       # erse + company + omie + weather + future-gen
+python pricewiz_fetch.py --include-past        # …plus the heavy past-year ENTSO-E pull
 python pricewiz_fetch.py --erse-only           # regenerate tariff matrix only
 python pricewiz_fetch.py --omie-only           # refresh OMIE only
 python pricewiz_fetch.py --company-only        # regenerate company tariff table only
+python pricewiz_fetch.py --weather-only        # refresh weather.data only
+python pricewiz_fetch.py --entsoe-future-only  # refresh future_eolic/future_solar only
+python pricewiz_fetch.py --entsoe-past-only    # 1-year past_<type>.data refresh (slow)
 python pricewiz_fetch.py --config other.json   # override config path
 python pricewiz_fetch.py -v                    # DEBUG logging
 ```
+
+The default run skips `--entsoe-past-only` because a full year × ~12 PSR
+categories is hundreds of HTTP requests; pass `--include-past` (or
+`--entsoe-past-only`) when you want it.
+
+## API keys
+
+| Variable | Required for | Where to get it |
+|---|---|---|
+| `ENTSOE_API_KEY` | `future_*.data`, `past_*.data` | https://transparency.entsoe.eu/ → My Account → Web API Security Token |
+| `SOLCAST_API_KEY` | *(optional)* probe of Solcast's solar-irradiance endpoint | https://toolkit.solcast.com.au/ |
+
+`weather.data` always uses Open-Meteo (free, no key) for the temperature
+and weather-code fields because Solcast is solar-irradiance-only and does
+not expose WMO weather codes. When `SOLCAST_API_KEY` is set, the fetcher
+also probes Solcast for visibility/logging — failures there are
+non-fatal.
+
+## Location input
+
+The weather and ENTSO-E fetchers need a postal code. They look for it in
+this order:
+
+1. `~/.pricewiz/postalcode.data` — plain text (`4250-320`) or JSON
+   (`"4250-320"` or `{"local":"4250-320"}`).
+2. `../gui-mod/data/user_energy_profile.json` — the file the GUI writes
+   when the user submits their energy profile (`{"local":"4250-320", …}`).
+
+A missing or malformed postal code aborts the weather and ENTSO-E
+fetchers (loud error in the log + non-zero exit); the OMIE / ERSE /
+company writers are unaffected.
 
 ## Configuration (`config.json`)
 
@@ -76,9 +116,27 @@ python pricewiz_fetch.py -v                    # DEBUG logging
 {
   "output_folder": "~/.pricewiz",
   "log_file": "fetch.log",
-  "erse": { "output_file": "erse.data" },
-  "omie": { "output_file": "omie.data" },
-  "company": { "output_file": "comp.data" }
+  "erse":    { "output_file": "erse.data" },
+  "omie":    { "output_file": "omie.data" },
+  "company": { "output_file": "comp.data" },
+  "weather": {
+    "output_file": "weather.data",
+    "solcast_api_key_env": "SOLCAST_API_KEY",
+    "fallback_provider": "open-meteo"
+  },
+  "entsoe": {
+    "api_key_env": "ENTSOE_API_KEY",
+    "future_hours": 24,
+    "past_days": 365,
+    "future_eolic_file": "future_eolic.data",
+    "future_solar_file": "future_solar.data",
+    "past_prefix": "past_",
+    "request_pause_seconds": 0.2
+  },
+  "postalcode": {
+    "input_file": "postalcode.data",
+    "fallback_energy_profile": "../gui-mod/data/user_energy_profile.json"
+  }
 }
 ```
 
