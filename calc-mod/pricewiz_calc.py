@@ -28,7 +28,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[])
+        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]),load_file("irradiance",{})
 
 # =====================================================
 # CORE UTILS
@@ -184,11 +184,10 @@ def CO2_icon(CO2):
 # =====================================================
 
 def compute(request):
-        erse, omie,forecast = load_data()
+        erse, omie,forecast,irradiance = load_data()
         now = datetime.datetime.now()
         
         #⚠️⚠️FAKE DATA⚠️⚠️
-        curr_weather,H_weather,L_weather = [35,37,32]
         weather = "WINDY"
         day = True
         
@@ -253,6 +252,13 @@ def compute(request):
         # ==========================================
         # NEXT PRICE CHANGE
         # ==========================================
+        weather = irradiance.get("days",{}).get("0",{}).get("air_temp")
+        for i in range(0,96):
+                weather[i] = round(weather[i],0)
+        
+        # ==========================================
+        # NEXT PRICE CHANGE
+        # ==========================================
         nxt_type, nxt_time = None, None
         cur = vec[idx] if t != "DINAMICO" else price[idx]
 
@@ -283,7 +289,7 @@ def compute(request):
                 "barchart18": chart(idx, price, colors, 18),
                 "barchart12": chart(idx, price, colors, 12),
                 "barchart6": chart(idx, price, colors, 6),
-                "weather":{"curr":curr_weather, "H":H_weather, "L":L_weather, "icon":weather_icon(weather,day)},
+                "weather":{"curr":weather[idx], "H":max(weather), "L":min(weather), "icon":weather_icon(weather,day)},
                 "co2":{"index":CO2,"icon":CO2_icon(CO2)}
         }
 
