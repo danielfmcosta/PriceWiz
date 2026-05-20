@@ -12,7 +12,8 @@ Populates ~/.pricewiz/ with the following files:
   erse.data           ERSE tariff matrix (96 slots per leaf).
   omie.data           OMIE prices, rolling 7-day window keyed "-5".."+1".
   comp.data           Per-supplier reference tariffs by cycle.
-  weather.data        Three-day weather forecast (curr/max/min temp + type).
+  weather.data        Today's weather snapshot (current/high/low temp,
+                      weather_type, sunset).
   irradiance.data     Three-day GHI/DNI/air_temp at 15-min resolution from
                       Open-Meteo's `minutely_15` block (96 slots per day,
                       keyed "0"/"+1"/"+2"). Keyless.
@@ -666,8 +667,8 @@ def resolve_location(config: dict) -> dict:
 
 
 # --- Weather -------------------------------------------------------------
-## @brief Hit Open-Meteo's free forecast endpoint for 3 days of hourly +
-#  daily temperatures plus WMO weather codes.
+## @brief Hit Open-Meteo's free forecast endpoint for today's snapshot:
+#  current temperature + WMO code, plus today's high/low and sunset time.
 def _open_meteo_forecast(lat: float, lon: float) -> dict:
         if requests is None:
                 raise RuntimeError("requests not installed; cannot fetch weather")
@@ -675,10 +676,9 @@ def _open_meteo_forecast(lat: float, lon: float) -> dict:
                 "latitude": lat,
                 "longitude": lon,
                 "current": "temperature_2m,weather_code",
-                "daily": "temperature_2m_max,temperature_2m_min,"
-                         "weather_code,temperature_2m_mean",
+                "daily": "temperature_2m_max,temperature_2m_min,sunset",
                 "timezone": "auto",
-                "forecast_days": 3,
+                "forecast_days": 1,
         }
         r = requests.get(OPEN_METEO_FORECAST_URL, params=params, timeout=30,
                          headers={"User-Agent": "PriceWiz-fetch/2"})
@@ -696,37 +696,53 @@ def _wmo_to_type(code) -> str:
                 return WEATHER_TYPE_FALLBACK
 
 
-## @brief Build the 3-day weather.data payload.
-#  Each daily entry is [current, max, min, weather_type]. "current" for
-#  day 0 is the live observation; for days 1 and 2 it falls back to the
-#  daily-mean temperature since "current" is not meaningful for a future day.
-def build_weather_dataset(payload: dict) -> list:
+## @brief Extract the "HH:MM" portion of an Open-Meteo local timestamp such
+#  as "2026-05-20T21:14". Returns None on unrecognised input.
+def _hhmm(ts) -> Optional[str]:
+        if not isinstance(ts, str):
+                return None
+        try:
+                return dt.datetime.fromisoformat(ts).strftime("%H:%M")
+        except ValueError:
+                return None
+
+
+## @brief Build today's weather snapshot from an Open-Meteo payload.
+#  Returned shape:
+#      {"current_temp": float, "high": float, "low": float,
+#       "weather_type": str,   "sunset": "HH:MM" | None}
+def build_weather_dataset(payload: dict) -> dict:
         daily = (payload or {}).get("daily") or {}
-        times = daily.get("time") or []
         tmax = daily.get("temperature_2m_max") or []
         tmin = daily.get("temperature_2m_min") or []
-        tmean = daily.get("temperature_2m_mean") or []
-        codes = daily.get("weather_code") or []
-        if len(times) < 3 or min(len(tmax), len(tmin), len(codes)) < 3:
+        sunsets = daily.get("sunset") or []
+        if not tmax or not tmin:
                 raise RuntimeError(
                         f"Open-Meteo daily payload incomplete: {daily!r}")
-        current_block = (payload or {}).get("current") or {}
-        current_temp = current_block.get("temperature_2m")
-        out = []
-        for i in range(3):
-                if i == 0 and isinstance(current_temp, (int, float)):
-                        curr = float(current_temp)
-                elif i < len(tmean) and isinstance(tmean[i], (int, float)):
-                        curr = float(tmean[i])
-                else:
-                        curr = (float(tmax[i]) + float(tmin[i])) / 2.0
-                out.append([
-                        round(curr, 1),
-                        round(float(tmax[i]), 1),
-                        round(float(tmin[i]), 1),
-                        _wmo_to_type(codes[i]),
-                ])
-        return out
+        current = (payload or {}).get("current") or {}
+        current_temp = current.get("temperature_2m")
+        if not isinstance(current_temp, (int, float)):
+                current_temp = (float(tmax[0]) + float(tmin[0])) / 2.0
+        return {
+                "current_temp": round(float(current_temp), 1),
+                "high": round(float(tmax[0]), 1),
+                "low": round(float(tmin[0]), 1),
+                "weather_type": _wmo_to_type(current.get("weather_code")),
+                "sunset": _hhmm(sunsets[0] if sunsets else None),
+        }
+
+
+## @brief Shape-check today's weather snapshot; raises on first violation.
+def validate_weather_dataset(data: dict) -> None:
+        assert isinstance(data, dict), "weather dataset must be a dict"
+        for key in ("current_temp", "high", "low"):
+                assert isinstance(data.get(key), (int, float)), \
+                        f"weather.{key} must be numeric, got {data.get(key)!r}"
+        assert isinstance(data.get("weather_type"), str), \
+                f"weather.weather_type must be a string"
+        sunset = data.get("sunset")
+        assert sunset is None or isinstance(sunset, str), \
+                f"weather.sunset must be string or null"
 
 
 ## @brief Build, validate, and atomically persist weather.data.
@@ -736,11 +752,10 @@ def write_weather(config: dict, location: Optional[dict] = None) -> bool:
                         location = resolve_location(config)
                 payload = _open_meteo_forecast(location["lat"], location["lon"])
                 data = build_weather_dataset(payload)
-                assert len(data) == 3, "weather.data must have 3 days"
+                validate_weather_dataset(data)
                 target = resolve_output_dir(config) / config["weather"]["output_file"]
                 _atomic_write_json(target, data, pretty=True)
-                logging.info("weather.data written (%d days) -> %s",
-                             len(data), target)
+                logging.info("weather.data written -> %s", target)
                 return True
         except Exception:
                 logging.exception("Failed to write weather data")
