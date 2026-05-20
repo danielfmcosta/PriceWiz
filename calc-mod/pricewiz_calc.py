@@ -98,7 +98,7 @@ def merge_data(omie,forecast):
         for i in range(1,96):
                 if inc[i] == 0:
                         inc[i] = comp[i]
-        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96)
+        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96) + forecast.get("+3",[0]*96)
         return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
@@ -185,15 +185,14 @@ def CO2_icon(CO2):
 
 def compute(request):
         erse, omie,forecast = load_data()
-        idx = min(191, max(0, time_index()))
         now = datetime.datetime.now()
         
         #⚠️⚠️FAKE DATA⚠️⚠️
         curr_weather,H_weather,L_weather = [35,37,32]
-        weather = "SUNNY"
+        weather = "WINDY"
         day = True
         
-        CO2 = 170
+        CO2 = 75
         
 
         tariff_type = request.get("tariff_type")
@@ -237,6 +236,8 @@ def compute(request):
 
         else:
                 price = merge_data(omie,forecast.get("day_vectors",{}))
+
+        idx = min(95, max(0, time_index()))
         # ==========================================
         # COLORS
         # ==========================================
@@ -275,7 +276,7 @@ def compute(request):
                         else "Next price drop at " + nxt_time if nxt_type == "decrease"
                         else "No price move"
                 ),
-                "barchart_ylim": [mn*0.9,mx],
+                "barchart_ylim": [max(mn*0.9,0),mx],
                 "barchart72": chart(idx, price, colors, 72),
                 "barchart48": chart(idx, price, colors, 48),
                 "barchart24": chart(idx, price, colors, 24),
