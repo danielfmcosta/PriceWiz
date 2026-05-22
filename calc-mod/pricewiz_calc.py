@@ -102,7 +102,7 @@ def merge_data(omie,forecast):
         return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
-# ICON UTILS
+# WEATHER AND OTHERS
 # =====================================================
 def weather_icon(condition, day, now):
 
@@ -174,6 +174,40 @@ def weather_get(weather,now):
         weather_data["sunset"] = weather.get("days",{}).get(day,{}).get("sunset","19:00")
                 
         return weather_data
+    
+def compute_pv_series(weather_data, pv_power_w):
+
+        pv_output = {}
+
+        for day in ["0", "+1", "+2"]:
+
+                ghi = weather_data["days"][day]["ghi"]
+                temp = weather_data["days"][day]["air_temp"]
+
+                pv_series = []
+
+                for g, t in zip(ghi, temp):
+                        # Irradiance contribution (0–1 scale)
+                        irradiance_factor = g / 1000.0
+                        # Base PV power
+                        pv_power = pv_power_w * irradiance_factor
+
+
+                        # Temperature derating
+                        temp_factor = 1 - 0.004 * (t - 25)
+                        pv_power *= temp_factor
+
+                        # Clamp to physical limits
+                        if pv_power < 0:
+                                pv_power = 0
+                        elif pv_power > pv_power_w:
+                                pv_power = pv_power_w
+
+                        pv_series.append(pv_power)
+
+                pv_output[day] = pv_series
+
+        return pv_output
                         
 # =====================================================
 # COMPUTE
@@ -200,7 +234,8 @@ def compute(request):
         price2 = float(request.get("price2") or 0)
         price3 = float(request.get("price3") or 0)
 
-        pv_capacity = request.get("pv")
+        pv_power = float(request.get("pv"))
+        pv_output = compute_pv_series(weather,pv_power)
 
         t = tariff(tariff_type, tariff_period)
         # ==========================================
