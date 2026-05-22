@@ -28,7 +28,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]),load_file("irradiance",{})
+        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]), load_file("weather",{})
 
 # =====================================================
 # CORE UTILS
@@ -98,68 +98,38 @@ def merge_data(omie,forecast):
         for i in range(1,96):
                 if inc[i] == 0:
                         inc[i] = comp[i]
-        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96) + forecast.get("+3",[0]*96)
+        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96) #+ forecast.get("+3",[0]*96) + forecast.get("+4",[0]*96)
         return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
 # ICON UTILS
 # =====================================================
-def weather_icon(condition, day):
-
-        c = str(condition).strip().upper()
+def weather_icon(condition, day, now):
 
         ICONS = {
-                "clear": {
-                        "CLEAR",
-                        "SUNNY",
-                        "MOSTLY CLEAR",
-                        "MOSTLY SUNNY"
-                },
+        "clear": {0},
 
-                "partly_cloudy": {
-                        "PARTLY CLOUDY"
-                },
+        "partly_cloudy": {1, 2, 3},
 
-                "mostly_cloudy": {
-                        "MOSTLY CLOUDY",
-                        "OVERCAST"
-                },
+        "fog": {45, 48},
 
-                "showers": {
-                        "RAIN",
-                        "INTERMITTENT RAIN",
-                        "DRIZZLE"
-                },
+        "showers": {51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 80, 81, 82},
 
-                "snow": {
-                        "SNOW",
-                        "BLOWING SNOW",
-                        "FROST"
-                },
+        "snow": {71, 73, 75, 77, 85, 86},
 
-                "storms": {
-                        "THUNDERSTORM",
-                        "DAMAGING WIND"
-                },
+        "storms": {95, 96, 99},
 
-                "wind": {
-                        "WINDY",
-                        "HAZY"
-                },
-
-                "fog": {
-                        "FOG"
-                }
+        #"wind": {}}
         }
 
         icon = "clear"
 
         for name, values in ICONS.items():
-                if c in values:
+                if condition in values:
                         icon = name
                         break
-
-        suffix = "day" if day else "night"
+        sunset = datetime.datetime.strptime(day,"%H:%M").time()
+        suffix = "day" if sunset > now.time()  else "night"
 
         return os.path.join(
                 ASSETS_PATH,
@@ -178,20 +148,47 @@ def CO2_icon(CO2):
         return os.path.join(
                 ASSETS_PATH,
                 "dirty.png")
+
+def weather_get(weather,now):
+
+        weather_data = {
+                "fetch_date": None,
+                "air_temperature": [None] * 96,
+                "weather_code": [None] * 96,
+                "sunset": None
+                }
+
+        # Fetch date
+        weather_data["fetch_date"] = datetime.datetime.strptime(
+                weather.get("issued_at"),
+                "%Y-%m-%dT%H:%M:%S"
+        )
+
+        offset = (now.date() - weather_data["fetch_date"].date()).days
+        day = {0: "0", 1: "+1", 2: "+2"}.get(offset)
+        
+        weather_data["air_temperature"] = [
+        round(x) for x in weather.get("days", {}).get(day, {}).get("air_temp", [0] * 96)
+        ]
+        weather_data["weather_code"] = weather.get("days",{}).get(day,{}).get("weather_code",[0] * 96)
+        weather_data["sunset"] = weather.get("days",{}).get(day,{}).get("sunset","19:00")
+                
+        return weather_data
                         
 # =====================================================
 # COMPUTE
 # =====================================================
-
 def compute(request):
-        erse, omie,forecast,irradiance = load_data()
+        erse, omie,forecast,weather = load_data()
+        idx = min(191, max(0, time_index()))
+        
         now = datetime.datetime.now()
+
         
         #⚠️⚠️FAKE DATA⚠️⚠️
-        weather = "WINDY"
         day = True
-        
-        CO2 = 75
+        CO2 = 170
+        weather_data = weather_get(weather,now)
         
 
         tariff_type = request.get("tariff_type")
@@ -235,8 +232,6 @@ def compute(request):
 
         else:
                 price = merge_data(omie,forecast.get("day_vectors",{}))
-
-        idx = min(95, max(0, time_index()))
         # ==========================================
         # COLORS
         # ==========================================
@@ -249,13 +244,6 @@ def compute(request):
                         for i in range(len(price))
                 ]
 
-        # ==========================================
-        # NEXT PRICE CHANGE
-        # ==========================================
-        weather = irradiance.get("days",{}).get("0",{}).get("air_temp")
-        for i in range(0,96):
-                weather[i] = round(weather[i],0)
-        
         # ==========================================
         # NEXT PRICE CHANGE
         # ==========================================
@@ -282,14 +270,14 @@ def compute(request):
                         else "Next price drop at " + nxt_time if nxt_type == "decrease"
                         else "No price move"
                 ),
-                "barchart_ylim": [max(mn*0.9,0),mx],
+                "barchart_ylim": [mn*0.6,mx],
                 "barchart72": chart(idx, price, colors, 72),
                 "barchart48": chart(idx, price, colors, 48),
                 "barchart24": chart(idx, price, colors, 24),
                 "barchart18": chart(idx, price, colors, 18),
                 "barchart12": chart(idx, price, colors, 12),
                 "barchart6": chart(idx, price, colors, 6),
-                "weather":{"curr":weather[idx], "H":max(weather), "L":min(weather), "icon":weather_icon(weather,day)},
+                "weather":{"curr":weather_data["air_temperature"][idx], "H":max(weather_data["air_temperature"]), "L":min(weather_data["air_temperature"]), "icon":weather_icon(weather_data["weather_code"][idx],weather_data["sunset"],now)},
                 "co2":{"index":CO2,"icon":CO2_icon(CO2)}
         }
 
