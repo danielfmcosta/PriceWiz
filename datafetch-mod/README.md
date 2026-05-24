@@ -16,6 +16,7 @@ with the lookup tables the Calculation block memory-maps.
 | `~/.pricewiz/erse.data` | ERSE tariff matrix (4 cycles × 2 seasons × 3 day-types × 96 slots) | Nested JSON per project README |
 | `~/.pricewiz/omie.data` | OMIE prices, rolling 7-day window keyed by relative day offset | `{"-5":[…96…], …, "0":[…], "+1":[…]}`; missing days zero-filled |
 | `~/.pricewiz/comp.data` | Per-supplier reference tariffs by cycle (EUR/kWh) | `{name: {SIMPLE, BI-PEAK, BI-VALLEY, TRI-PEAK, TRI-SHOULDER, TRI-VALLEY}}` (string values) |
+| `~/.pricewiz/profile.data` | E-REDES consumption profile (the *Perfil Consumo* column only) | `{"dd/mm/yyyy": […96…]}`; dimensionless BTN coefficients, 96 quarter-hour slots/day, DST days normalised to 96 |
 | `~/.pricewiz/weather.data` | Three-day weather forecast | `[[curr,max,min,type], …×3]`; `type` from `clear / partly_cloudy / cloudy / rain / snow / storm / fog` |
 | `~/.pricewiz/future_eolic.data` | Next-24h wind generation forecast (ENTSO-E A69) | List of 24 floats (MW), hour 0 = current UTC hour |
 | `~/.pricewiz/future_solar.data` | Next-24h solar generation forecast (ENTSO-E A69) | List of 24 floats (MW) |
@@ -45,8 +46,11 @@ selects which calendar day the vector represents, relative to today.
 ## Install
 
 ```bash
-pip install requests pandas
+pip install requests pandas openpyxl
 ```
+
+`openpyxl` is only needed by the `profile.data` writer (to read the E-REDES
+workbook); the other writers run without it.
 
 OMIE prices are fetched and parsed in-house (`_fetch_omie_window`) directly
 from the daily `.TXT` files. The old `OMIEData` dependency was dropped in
@@ -67,11 +71,13 @@ which silently corrupted output once OMIE moved to a 15-minute market
 ## Run manually
 
 ```bash
-python pricewiz_fetch.py                       # erse + company + omie + weather + future-gen
+python pricewiz_fetch.py                       # erse + company + profile + omie + weather + future-gen
 python pricewiz_fetch.py --include-past        # …plus the heavy past-year ENTSO-E pull
 python pricewiz_fetch.py --erse-only           # regenerate tariff matrix only
 python pricewiz_fetch.py --omie-only           # refresh OMIE only
 python pricewiz_fetch.py --company-only        # regenerate company tariff table only
+python pricewiz_fetch.py --profile-only        # rebuild profile.data from the workbook only
+python pricewiz_fetch.py --profile-only --delete-profile-source  # …then delete the workbook
 python pricewiz_fetch.py --weather-only        # refresh weather.data only
 python pricewiz_fetch.py --entsoe-future-only  # refresh future_eolic/future_solar only
 python pricewiz_fetch.py --entsoe-past-only    # 1-year past_<type>.data refresh (slow)
@@ -118,6 +124,11 @@ company writers are unaffected.
   "erse":    { "output_file": "erse.data" },
   "omie":    { "output_file": "omie.data" },
   "company": { "output_file": "comp.data" },
+  "profile": {
+    "input_file": "Perfil_Consumo_Injeção_E-REDES_2026.xlsx",
+    "sheet": "2026",
+    "output_file": "profile.data"
+  },
   "weather":     { "output_file": "weather.data" },
   "co2": {
     "output_file": "co2.data",
@@ -141,6 +152,9 @@ company writers are unaffected.
 ```
 
 Any key omitted from the user file falls back to its built-in default.
+`profile.input_file` is the one input path resolved relative to the module
+directory (where the workbook ships), not `output_folder`; an absolute path
+is used as-is.
 
 ## Install as a systemd user service
 

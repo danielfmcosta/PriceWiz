@@ -12,6 +12,9 @@ Populates ~/.pricewiz/ with the following files:
   erse.data           ERSE tariff matrix (96 slots per leaf).
   omie.data           OMIE prices, rolling 7-day window keyed "-5".."+1".
   comp.data           Per-supplier reference tariffs by cycle.
+  profile.data        E-REDES consumption profile, keyed "dd/mm/yyyy" ->
+                      96-slot quarter-hour vector (dimensionless BTN
+                      coefficients). Built from the bundled workbook.
   weather.data        Three-day Open-Meteo bundle at 15-min resolution
                       (96 slots per day, keyed "0"/"+1"/"+2"): `ghi`, `dni`,
                       `air_temp`, `weather_code` (untranslated WMO), plus
@@ -25,9 +28,9 @@ Populates ~/.pricewiz/ with the following files:
 
 CLI:
   python pricewiz_fetch.py [--erse-only|--omie-only|--company-only
-                            |--weather-only|--co2-only
+                            |--weather-only|--co2-only|--profile-only
                             |--entsoe-future-only|--entsoe-past-only]
-                           [--config PATH] [-v]
+                           [--delete-profile-source] [--config PATH] [-v]
 """
 from __future__ import annotations
 
@@ -51,6 +54,10 @@ try:
         import requests
 except ImportError:
         requests = None
+try:
+        import openpyxl
+except ImportError:
+        openpyxl = None
 
 
 # --- constants -----------------------------------------------------------
@@ -92,6 +99,11 @@ DEFAULT_CONFIG = {
         "postalcode": {
                 "input_file": "postalcode.data",
                 "fallback_energy_profile": "../gui-mod/data/user_energy_profile.json",
+        },
+        "profile": {
+                "input_file": "Perfil_Consumo_Injeção_E-REDES_2026.xlsx",
+                "sheet": "2026",
+                "output_file": "profile.data",
         },
 }
 
@@ -793,6 +805,190 @@ def write_weather(config: dict, location: Optional[dict] = None) -> bool:
                 return False
 
 
+# --- Consumption profile (E-REDES) ---------------------------------------
+## @brief Regex-free check that a cell holds an "HH:MM" interval label. The
+#  optional trailing letter (e.g. "01:00a") marks the fall-back DST day's
+#  repeated hour and is tolerated.
+def _is_interval_label(value) -> bool:
+        if not isinstance(value, str):
+                return False
+        parts = value.strip().rstrip("aA").split(":")
+        return (len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit())
+
+
+## @brief True when a label is the fall-back day's *repeated* hour ("01:00a").
+def _is_repeated_interval(label: str) -> bool:
+        return isinstance(label, str) and label.strip()[-1:].isalpha()
+
+
+## @brief Map an E-REDES interval *end* label to its 0-based start slot.
+#  The spreadsheet labels each quarter-hour by its closing edge: "00:15" is
+#  the first slot, "24:00" the last. We shift back 15 min so the result lines
+#  up with the pipeline-wide `slot = hour*4 + minute//15` start convention
+#  (slot 0 = 00:00, slot 95 = 23:45). Returns None for an out-of-range label.
+def _profile_slot(label: str) -> Optional[int]:
+        h, m = (int(p) for p in label.strip().rstrip("aA").split(":"))
+        end_minutes = h * 60 + m
+        slot = (end_minutes - 15) // 15
+        return slot if 0 <= slot < SLOTS_PER_DAY else None
+
+
+## @brief Forward-then-back fill the Nones in a day vector in place. The only
+#  expected gap is the spring-forward DST hour (local 01:00-01:59 does not
+#  exist, so the workbook skips it); carrying the neighbouring coefficient
+#  keeps every day a uniform 96-slot civil-grid vector without inventing data
+#  for a time that never occurs. Returns the number of slots filled.
+def _fill_profile_gaps(vec: list) -> int:
+        filled = 0
+        last = None
+        for i, v in enumerate(vec):
+                if v is None:
+                        if last is not None:
+                                vec[i] = last
+                                filled += 1
+                else:
+                        last = v
+        # Back-fill any leading Nones from the first known value.
+        first = next((v for v in vec if v is not None), None)
+        if first is not None:
+                for i, v in enumerate(vec):
+                        if v is None:
+                                vec[i] = first
+                                filled += 1
+        return filled
+
+
+## @brief Resolve the profile workbook path. Relative paths are taken against
+#  the module directory (the workbook ships with the data-fetch block), not
+#  the runtime output folder.
+def _resolve_profile_input(config: dict) -> Path:
+        raw = config["profile"]["input_file"]
+        p = Path(raw).expanduser()
+        if not p.is_absolute():
+                p = (Path(__file__).resolve().parent / p).resolve()
+        return p
+
+
+## @brief Extract `(date, interval_label, consumption)` rows from the E-REDES
+#  workbook. Per the data owner only the consumption-profile column matters,
+#  so the column is located by its "Perfil Consumo" header and the injection
+#  column is ignored. Date and interval columns are detected per-row so the
+#  duplicate date column and any leading layout drift are tolerated.
+def _read_profile_sheet(path: Path, sheet: str) -> list[tuple[dt.date, str, float]]:
+        if openpyxl is None:
+                raise RuntimeError(
+                        "openpyxl not installed; cannot read the consumption "
+                        "profile workbook (pip install openpyxl)")
+        wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+        try:
+                ws = wb[sheet] if sheet else wb.worksheets[0]
+                cons_col: Optional[int] = None
+                rows: list[tuple[dt.date, str, float]] = []
+                for raw in ws.iter_rows(values_only=True):
+                        # Locate the consumption column from the header band
+                        # before any numeric data is consumed.
+                        if cons_col is None:
+                                for idx, cell in enumerate(raw):
+                                        if (isinstance(cell, str)
+                                                and "consumo" in cell.lower()):
+                                                cons_col = idx
+                                                break
+                                continue
+                        if cons_col >= len(raw):
+                                continue
+                        value = raw[cons_col]
+                        if not isinstance(value, (int, float)):
+                                continue
+                        when = next((c.date() for c in raw
+                                     if isinstance(c, dt.datetime)), None)
+                        label = next((c for c in raw if _is_interval_label(c)),
+                                     None)
+                        if when is None or label is None:
+                                continue
+                        rows.append((when, label, float(value)))
+                if cons_col is None:
+                        raise RuntimeError(
+                                "No 'Perfil Consumo' column found in sheet "
+                                f"{sheet!r} of {path}")
+                return rows
+        finally:
+                wb.close()
+
+
+## @brief Fold extracted rows into `{"dd/mm/yyyy": [96 consumption values]}`.
+#  Mirrors the day-keyed, 96-slot layout the calculation block already
+#  indexes with `slot = hour*4 + minute//15`.
+def build_profile_dataset(
+                rows: Iterable[tuple[dt.date, str, float]]) -> dict:
+        days: dict[str, list] = {}
+        for when, label, value in rows:
+                # The fall-back day repeats 01:00-01:59 ("01:00a"..). The civil
+                # 96-slot grid has only one such hour, so the repeat is dropped.
+                if _is_repeated_interval(label):
+                        continue
+                slot = _profile_slot(label)
+                if slot is None:
+                        continue
+                key = when.strftime("%d/%m/%Y")
+                vec = days.setdefault(key, [None] * SLOTS_PER_DAY)
+                vec[slot] = round(value, 7)
+        for vec in days.values():
+                _fill_profile_gaps(vec)
+        return days
+
+
+## @brief Shape-check a profile dataset; raises AssertionError on violation.
+def validate_profile_dataset(data: dict) -> None:
+        assert isinstance(data, dict), "profile dataset must be a dict"
+        assert data, "profile dataset is empty"
+        for key, vec in data.items():
+                parts = key.split("/")
+                assert (len(parts) == 3 and parts[0].isdigit()
+                        and parts[1].isdigit() and parts[2].isdigit()), \
+                        f"key {key!r} is not dd/mm/yyyy"
+                assert isinstance(vec, list) and len(vec) == SLOTS_PER_DAY, \
+                        f"{key}: expected {SLOTS_PER_DAY}-slot vector"
+                bad = [i for i, v in enumerate(vec)
+                       if not isinstance(v, (int, float))]
+                assert not bad, f"{key}: non-numeric/missing slots {bad}"
+
+
+## @brief Build, validate, and atomically persist profile.data.
+def write_profile(config: dict) -> bool:
+        try:
+                src = _resolve_profile_input(config)
+                rows = _read_profile_sheet(src, config["profile"].get("sheet"))
+                data = build_profile_dataset(rows)
+                validate_profile_dataset(data)
+                target = (resolve_output_dir(config)
+                          / config["profile"]["output_file"])
+                _atomic_write_json(target, data, pretty=True)
+                logging.info("profile.data written (%d days) -> %s",
+                             len(data), target)
+                return True
+        except Exception:
+                logging.exception("Failed to write consumption profile data")
+                return False
+
+
+## @brief Delete the source profile workbook. Intended to run only after a
+#  successful `write_profile` (see the `--delete-profile-source` flag), so the
+#  derived `profile.data` always exists before the heavy input is dropped.
+#  Returns True if a file was removed, False if absent or on error (logged).
+def delete_profile_source(config: dict) -> bool:
+        src = _resolve_profile_input(config)
+        try:
+                src.unlink()
+                logging.info("Deleted profile source workbook -> %s", src)
+                return True
+        except FileNotFoundError:
+                logging.info("Profile source workbook already absent -> %s", src)
+                return False
+        except OSError:
+                logging.exception("Failed to delete profile source workbook")
+                return False
+
+
 # --- Carbon intensity (Electricity Maps) ---------------------------------
 ## @brief Fetch the latest carbon intensity (gCO2eq/kWh) for one zone.
 #  Returns the parsed JSON payload on success, None on any failure (missing
@@ -1229,19 +1425,23 @@ def main(argv=None) -> None:
         ap.add_argument("--config", type=Path, default=None)
         only = ap.add_mutually_exclusive_group()
         for flag in ("--erse-only", "--omie-only", "--company-only",
-                     "--weather-only", "--co2-only",
+                     "--weather-only", "--co2-only", "--profile-only",
                      "--entsoe-future-only", "--entsoe-past-only"):
                 only.add_argument(flag, action="store_true")
         ap.add_argument("--include-past", action="store_true",
                         help="Include the heavy ENTSO-E past-year fetch in "
                              "an otherwise-default run. (Past data is opt-in "
                              "because it issues hundreds of requests.)")
+        ap.add_argument("--delete-profile-source", action="store_true",
+                        help="Delete the E-REDES profile workbook after "
+                             "profile.data is built successfully. No-op if the "
+                             "profile writer did not run or failed.")
         ap.add_argument("-v", "--verbose", action="store_true")
         args = ap.parse_args(argv)
         config = load_config(args.config)
         _setup_logging(config, args.verbose)
         any_only = (args.erse_only or args.omie_only or args.company_only
-                    or args.weather_only or args.co2_only
+                    or args.weather_only or args.co2_only or args.profile_only
                     or args.entsoe_future_only or args.entsoe_past_only)
         # `location` is resolved lazily by the writers that need it. If two
         # writers want it in the same run, we share one resolution result so
@@ -1280,6 +1480,7 @@ def main(argv=None) -> None:
         plan: list[tuple[str, bool, callable]] = [
                 ("erse",          args.erse_only,          lambda: write_erse(config)),
                 ("company",       args.company_only,       lambda: write_company(config)),
+                ("profile",       args.profile_only,       lambda: write_profile(config)),
                 ("omie",          args.omie_only,          lambda: write_omie(config)),
                 ("weather",       args.weather_only,       _weather),
                 ("co2",           args.co2_only,           lambda: write_co2(config)),
@@ -1303,6 +1504,17 @@ def main(argv=None) -> None:
                                 continue
                 ok = bool(fn())
                 results.append((name, ok))
+        # Optionally drop the source workbook, but only once profile.data has
+        # been built and validated this run -- never delete the input on a
+        # failed or skipped profile build.
+        if args.delete_profile_source:
+                profile_ok = any(n == "profile" and ok for n, ok in results)
+                if profile_ok:
+                        delete_profile_source(config)
+                else:
+                        logging.warning(
+                                "--delete-profile-source ignored: the profile "
+                                "writer did not run or did not succeed.")
         elapsed = (dt.datetime.now() - start).total_seconds()
         # End-of-run summary -- mirrors the convention requested by the
         # data-fetch contract (files written, row counts, time taken).

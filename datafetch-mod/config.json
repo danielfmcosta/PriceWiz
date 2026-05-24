@@ -30,5 +30,10 @@
   "postalcode": {
     "input_file": "postalcode.data",
     "fallback_energy_profile": "../gui-mod/data/user_energy_profile.json"
+  },
+  "profile": {
+    "input_file": "Perfil_Consumo_Injeção_E-REDES_2026.xlsx",
+    "sheet": "2026",
+    "output_file": "profile.data"
   }
 }

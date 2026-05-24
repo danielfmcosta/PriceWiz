@@ -572,5 +572,248 @@ class TestFetchOmieWindowParsing(unittest.TestCase):
         self.assertIsNone(df)
 
 
+# --------------------------------------------------------------------------
+# Consumption profile (E-REDES)
+# --------------------------------------------------------------------------
+
+def _day_labels():
+    """The 96 quarter-hour *end* labels of an ordinary day: 00:15..24:00."""
+    out = []
+    for end in range(15, 24 * 60 + 1, 15):
+        out.append(f"{end // 60:02d}:{end % 60:02d}")
+    return out
+
+
+def _profile_rows(day, labels, base=0.01):
+    """Synthesise (date, end-label, consumption) rows for one day."""
+    return [(day, lbl, round(base * (i + 1), 7))
+            for i, lbl in enumerate(labels)]
+
+
+class TestProfileSlots(unittest.TestCase):
+    def test_end_label_maps_to_start_slot(self):
+        self.assertEqual(pw._profile_slot("00:15"), 0)    # first slot
+        self.assertEqual(pw._profile_slot("00:30"), 1)
+        self.assertEqual(pw._profile_slot("12:00"), 47)
+        self.assertEqual(pw._profile_slot("24:00"), 95)   # last slot
+
+    def test_out_of_range_returns_none(self):
+        self.assertIsNone(pw._profile_slot("00:00"))      # end 00:00 -> slot -1
+        self.assertIsNone(pw._profile_slot("25:00"))
+
+    def test_repeated_hour_label_strips_suffix(self):
+        # Fall-back "01:00a" parses like "01:00" for slot purposes.
+        self.assertEqual(pw._profile_slot("01:00a"), pw._profile_slot("01:00"))
+
+    def test_interval_label_recognition(self):
+        self.assertTrue(pw._is_interval_label("00:15"))
+        self.assertTrue(pw._is_interval_label("01:30a"))   # repeated hour
+        self.assertFalse(pw._is_interval_label("noon"))
+        self.assertFalse(pw._is_interval_label(0.05))
+        self.assertTrue(pw._is_repeated_interval("01:00a"))
+        self.assertFalse(pw._is_repeated_interval("01:00"))
+
+
+class TestBuildProfileDataset(unittest.TestCase):
+    def test_ordinary_day_is_96_slots_keyed_dd_mm_yyyy(self):
+        day = dt.date(2026, 1, 1)
+        data = pw.build_profile_dataset(_profile_rows(day, _day_labels()))
+        self.assertEqual(list(data), ["01/01/2026"])
+        vec = data["01/01/2026"]
+        self.assertEqual(len(vec), pw.SLOTS_PER_DAY)
+        self.assertEqual(vec[0], 0.01)        # 00:15 -> slot 0
+        self.assertEqual(vec[95], round(0.01 * 96, 7))   # 24:00 -> slot 95
+        pw.validate_profile_dataset(data)
+
+    def test_spring_forward_gap_is_filled_to_96(self):
+        # Skip the 01:00-02:00 local hour the way the workbook does: end
+        # labels jump 00:45 -> 02:00, leaving start-slots 3..6 empty.
+        day = dt.date(2026, 3, 29)
+        labels = [lbl for lbl in _day_labels()
+                  if not lbl.startswith("01:")]      # drop the missing hour
+        data = pw.build_profile_dataset(_profile_rows(day, labels))
+        vec = data["29/03/2026"]
+        self.assertEqual(len(vec), pw.SLOTS_PER_DAY)
+        self.assertTrue(all(isinstance(v, (int, float)) for v in vec))
+        # Slots 3..6 forward-fill slot 2's value (00:45 -> slot 2).
+        self.assertEqual(vec[3], vec[2])
+        self.assertEqual(vec[6], vec[2])
+        pw.validate_profile_dataset(data)
+
+    def test_fall_back_repeated_hour_is_dropped(self):
+        day = dt.date(2026, 10, 25)
+        labels = _day_labels()
+        rows = _profile_rows(day, labels)
+        # Inject the repeated 01:00a..01:45a hour with a sentinel value that
+        # must NOT survive into the civil-grid vector.
+        repeats = [(day, f"01:{m:02d}a", 9.99) for m in (0, 15, 30, 45)]
+        data = pw.build_profile_dataset(rows + repeats)
+        vec = data["25/10/2026"]
+        self.assertEqual(len(vec), pw.SLOTS_PER_DAY)
+        self.assertNotIn(9.99, vec)
+
+    def test_gap_fill_counts_filled_slots(self):
+        vec = [None, 1.0, None, None, 2.0, None]
+        filled = pw._fill_profile_gaps(vec)
+        self.assertEqual(vec, [1.0, 1.0, 1.0, 1.0, 2.0, 2.0])
+        self.assertEqual(filled, 4)
+
+
+class TestValidateProfileDataset(unittest.TestCase):
+    def setUp(self):
+        self.good = pw.build_profile_dataset(
+            _profile_rows(dt.date(2026, 1, 1), _day_labels()))
+
+    def test_accepts_generated_dataset(self):
+        pw.validate_profile_dataset(self.good)        # must not raise
+
+    def test_rejects_empty(self):
+        with self.assertRaises(AssertionError):
+            pw.validate_profile_dataset({})
+
+    def test_rejects_wrong_length(self):
+        bad = {"01/01/2026": [0.0] * 95}
+        with self.assertRaises(AssertionError):
+            pw.validate_profile_dataset(bad)
+
+    def test_rejects_bad_key(self):
+        bad = {"2026-01-01": [0.0] * pw.SLOTS_PER_DAY}
+        with self.assertRaises(AssertionError):
+            pw.validate_profile_dataset(bad)
+
+    def test_rejects_non_numeric_slot(self):
+        bad = pw.build_profile_dataset(
+            _profile_rows(dt.date(2026, 1, 1), _day_labels()))
+        bad["01/01/2026"][10] = None
+        with self.assertRaises(AssertionError):
+            pw.validate_profile_dataset(bad)
+
+
+@unittest.skipUnless(pw.openpyxl is not None, "openpyxl not installed")
+class TestWriteProfile(unittest.TestCase):
+    def _make_workbook(self, path, days):
+        wb = pw.openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "2026"
+        # Mimic the E-REDES header band: the consumption column is found by
+        # its "Perfil Consumo" header; an injection column sits beside it.
+        ws.append(["Data", None, None, None, None])
+        ws.append(["Data", "Data", None, "Perfil Consumo", "Perfil Injeção"])
+        for day in days:
+            for lbl in _day_labels():
+                ts = dt.datetime(day.year, day.month, day.day)
+                slot = pw._profile_slot(lbl)
+                ws.append([ts, ts, lbl, 0.01 * (slot + 1), 7e-7])
+        wb.save(path)
+
+    def test_round_trip_produces_valid_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "profile_src.xlsx"
+            self._make_workbook(xlsx, [dt.date(2026, 1, 1), dt.date(2026, 1, 2)])
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {
+                "output_folder": d,
+                "profile": {"input_file": str(xlsx), "sheet": "2026",
+                            "output_file": "profile.data"},
+            })
+            self.assertTrue(pw.write_profile(cfg))
+            data = json.loads((Path(d) / "profile.data").read_text())
+            pw.validate_profile_dataset(data)         # round-trip validation
+            self.assertEqual(set(data), {"01/01/2026", "02/01/2026"})
+            self.assertEqual(data["01/01/2026"][0], 0.01)
+
+    def test_missing_consumo_column_fails_gracefully(self):
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "no_consumo.xlsx"
+            wb = pw.openpyxl.Workbook()
+            ws = wb.active
+            ws.title = "2026"
+            ws.append(["Data", "Perfil Injeção"])
+            ws.append([dt.datetime(2026, 1, 1), 7e-7])
+            wb.save(xlsx)
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {
+                "output_folder": d,
+                "profile": {"input_file": str(xlsx), "sheet": "2026",
+                            "output_file": "profile.data"},
+            })
+            self.assertFalse(pw.write_profile(cfg))    # logged, no crash
+            self.assertFalse((Path(d) / "profile.data").exists())
+
+    def test_delete_profile_source_removes_workbook(self):
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "profile_src.xlsx"
+            self._make_workbook(xlsx, [dt.date(2026, 1, 1)])
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {
+                "output_folder": d,
+                "profile": {"input_file": str(xlsx), "sheet": "2026",
+                            "output_file": "profile.data"},
+            })
+            self.assertTrue(pw.write_profile(cfg))
+            self.assertTrue(xlsx.exists())             # survives the build
+            self.assertTrue(pw.delete_profile_source(cfg))
+            self.assertFalse(xlsx.exists())            # gone afterwards
+            # Still present: the derived data the workbook fed into.
+            self.assertTrue((Path(d) / "profile.data").exists())
+
+    def test_delete_profile_source_absent_is_not_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            cfg = pw._merged(pw.DEFAULT_CONFIG, {
+                "output_folder": d,
+                "profile": {"input_file": str(Path(d) / "nope.xlsx"),
+                            "sheet": "2026", "output_file": "profile.data"},
+            })
+            self.assertFalse(pw.delete_profile_source(cfg))   # no file, no raise
+
+
+class TestDeleteProfileSourceFlag(unittest.TestCase):
+    """main() gating: the workbook is deleted only on a successful build."""
+
+    def _cfg_file(self, d, xlsx):
+        cfg = {"output_folder": str(d),
+               "profile": {"input_file": str(xlsx), "sheet": "2026",
+                           "output_file": "profile.data"}}
+        path = Path(d) / "config.json"
+        path.write_text(json.dumps(cfg), encoding="utf-8")
+        return path
+
+    def test_flag_without_profile_run_keeps_source(self):
+        # --company-only + --delete-profile-source: profile never runs, so the
+        # (here merely sentinel) source path must not be touched.
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "keep.xlsx"
+            xlsx.write_text("not really xlsx", encoding="utf-8")
+            cfg_path = self._cfg_file(d, xlsx)
+            with patch.object(pw, "delete_profile_source") as del_mock:
+                with self.assertRaises(SystemExit):
+                    pw.main(["--company-only", "--delete-profile-source",
+                             "--config", str(cfg_path)])
+            del_mock.assert_not_called()
+            self.assertTrue(xlsx.exists())
+
+    def test_flag_skips_delete_when_profile_fails(self):
+        # Force write_profile to fail; the source must survive.
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "keep.xlsx"
+            xlsx.write_text("x", encoding="utf-8")
+            cfg_path = self._cfg_file(d, xlsx)
+            with patch.object(pw, "write_profile", return_value=False), \
+                 patch.object(pw, "delete_profile_source") as del_mock:
+                with self.assertRaises(SystemExit):
+                    pw.main(["--profile-only", "--delete-profile-source",
+                             "--config", str(cfg_path)])
+            del_mock.assert_not_called()
+
+    def test_flag_deletes_after_successful_profile(self):
+        with tempfile.TemporaryDirectory() as d:
+            xlsx = Path(d) / "keep.xlsx"
+            xlsx.write_text("x", encoding="utf-8")
+            cfg_path = self._cfg_file(d, xlsx)
+            with patch.object(pw, "write_profile", return_value=True), \
+                 patch.object(pw, "delete_profile_source") as del_mock:
+                with self.assertRaises(SystemExit):
+                    pw.main(["--profile-only", "--delete-profile-source",
+                             "--config", str(cfg_path)])
+            del_mock.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -9,6 +9,7 @@ OMIE spot prices or ERSE tariff labels. This is the short version.
 ~/.pricewiz/erse.data         ERSE tariff matrix
 ~/.pricewiz/omie.data         OMIE rolling 7-day window keyed by day offset
 ~/.pricewiz/comp.data         Per-supplier reference tariffs by cycle (EUR/kWh)
+~/.pricewiz/profile.data      E-REDES consumption profile keyed by calendar date
 ```
 
 Files are written atomically. If the file exists, it's complete — never
@@ -141,6 +142,29 @@ tariffs aren't published in machine-readable form) — they're plausible
 stand-ins. To update them, edit `COMPANY_BASE_RATES` and `CYCLE_RATIOS` in
 `pricewiz_fetch.py` and let the next run regenerate the file.
 
+## profile.data
+
+The E-REDES consumption profile for the year, keyed by calendar date
+(`"dd/mm/yyyy"`). Each day is a 96-slot quarter-hour vector using the same
+`slot = hour*4 + minute//15` index as `erse.data` / `omie.data`. Values are
+dimensionless BTN profile coefficients (a normalised consumption *shape*, not
+kWh) — scale them by the user's actual consumption.
+
+```python
+profile = json.load(open("/home/you/.pricewiz/profile.data"))
+# { "01/01/2026": [0.0573797, 0.0554076, …96…],
+#   "02/01/2026": [...], … "31/12/2026": [...] }
+
+today = datetime.now()
+key   = today.strftime("%d/%m/%Y")
+share = profile[key][slot_of(today)]      # this quarter-hour's share
+```
+
+Every day has exactly 96 slots, including the two clock-change days: the
+spring-forward gap (local 01:00–01:59) is forward-filled, and the fall-back
+repeated hour is collapsed to one. So `profile[key][slot_of(t)]` is always
+safe without DST special-casing.
+
 ## Slot index from a datetime
 
 ```python
@@ -163,7 +187,7 @@ price_later = omie[future_slot]
 
 | File | How often it's rewritten |
 |---|---|
-| `erse.data`, `comp.data` | Weekly (static-ish, regenerated cheaply) |
+| `erse.data`, `comp.data`, `profile.data` | Weekly (static-ish, regenerated cheaply) |
 | `omie.data` | Every 30 minutes |
 
 If you're polling, once per minute is plenty — the file won't change more

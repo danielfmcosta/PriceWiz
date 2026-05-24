@@ -223,6 +223,82 @@ End-to-end company pipeline: build, validate, atomically write to
 
 ---
 
+## Consumption profile (E-REDES)
+
+Reads the bundled E-REDES workbook and emits `profile.data`, a static
+full-year table keyed by calendar date. Only the *Perfil Consumo* column is
+used; the injection column is ignored. Requires `openpyxl` (guarded import —
+`write_profile` fails gracefully if it is missing).
+
+### `_is_interval_label(value) -> bool`
+
+`True` when `value` is an `"HH:MM"` interval label. A single trailing letter
+(`"01:00a"`, the fall-back DST day's repeated hour) is tolerated. Non-strings
+return `False`.
+
+### `_is_repeated_interval(label: str) -> bool`
+
+`True` when `label` carries the fall-back repeated-hour suffix (`"01:00a"`).
+
+### `_profile_slot(label: str) -> int | None`
+
+Map an interval *end* label to its 0-based start slot. The workbook labels
+each quarter-hour by its closing edge, so the result is shifted back 15 min
+to match the pipeline `slot = hour*4 + minute//15` start convention:
+`"00:15"`→`0`, `"24:00"`→`95`. Out-of-range labels return `None`.
+
+### `_resolve_profile_input(config: dict) -> Path`
+
+Resolve `profile.input_file`. Relative paths are taken against the **module
+directory** (the workbook ships with the block), not `output_folder`;
+absolute paths are used as-is.
+
+### `_read_profile_sheet(path: Path, sheet: str) -> list[tuple[date, str, float]]`
+
+Open the workbook (read-only) and extract `(date, interval-label,
+consumption)` rows. The consumption column is located by its `"Perfil
+Consumo"` header; the date and interval columns are detected per-row so the
+duplicate date column and header band are tolerated.
+
+**Raises:** `RuntimeError` if `openpyxl` is unavailable or no consumption
+column is found.
+
+### `build_profile_dataset(rows) -> dict`
+
+Fold extracted rows into `{"dd/mm/yyyy": [96 values]}`. Repeated fall-back
+rows are dropped; remaining gaps (the spring-forward hour) are forward/back
+filled so every day is a uniform 96-slot civil-grid vector. Values are
+rounded to 7 decimals. Pure, no I/O.
+
+### `validate_profile_dataset(data: dict) -> None`
+
+Shape-check a profile table. Asserts:
+- Non-empty.
+- Every key is `dd/mm/yyyy`.
+- Every value is a `SLOTS_PER_DAY`-length list of numbers (no `None`).
+
+**Raises:** `AssertionError` on the first violation.
+
+### `write_profile(config: dict) -> bool`
+
+End-to-end profile pipeline: resolve input → read → build → validate →
+atomically write to `output_folder/profile.output_file`.
+
+**Returns:** `True` on success, `False` on any exception (logged via
+`logging.exception`, never raised to the caller).
+
+### `delete_profile_source(config: dict) -> bool`
+
+Delete the source workbook resolved from `profile.input_file`. Backs the
+`--delete-profile-source` flag, which `main()` only invokes after a
+successful `write_profile`, so `profile.data` always exists before the input
+is removed.
+
+**Returns:** `True` if a file was removed, `False` if it was already absent
+or removal failed (`OSError` logged, never raised).
+
+---
+
 ## OMIE
 
 ### `_hourly_to_96_slots(values) -> list[float] | None`
@@ -358,10 +434,12 @@ the requested operations, and exits with `0` (success) or `1` (failure).
 | `--erse-only` | Run only `write_erse`. |
 | `--omie-only` | Run only `write_omie`. |
 | `--company-only` | Run only `write_company`. |
+| `--profile-only` | Run only `write_profile`. |
+| `--delete-profile-source` | After a successful profile build, delete the source workbook (`delete_profile_source`). No-op if the profile writer didn't run or failed. Combinable with any run. |
 | `--config PATH` | Load from `PATH` instead of auto-discovering. |
 | `-v`, `--verbose` | Set log level to `DEBUG`. |
 
-The three `--*-only` flags are mutually exclusive — pick one, or omit
+The `--*-only` flags are mutually exclusive — pick one, or omit
 them all to run everything.
 
 There is no daemon mode. Recurring execution is the job of the systemd
