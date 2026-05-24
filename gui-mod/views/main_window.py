@@ -9,6 +9,7 @@ from views.price_window import PriceWindow
 from views.settings_window import SettingsWindow
 from views.brightness_window import BrightnessWindow
 from views.wifi_window import WifiWindow
+from views.wifi_connect_window import WifiConnectWindow
 from views.energy_profile_window import EnergyProfileWindow
 from views.time_series_window import TimeSeriesWindow
 
@@ -48,6 +49,7 @@ class MainWindow(QMainWindow):
                 self.settings_window = SettingsWindow(self.system_actions)
                 self.brightness_window = BrightnessWindow(self.system_actions)
                 self.wifi_window = WifiWindow(self.system_actions)
+                self.wifi_connect_window = WifiConnectWindow(self.system_actions)
                 self.energy_profile_window = EnergyProfileWindow(
                         self.system_actions
                 )
@@ -57,6 +59,7 @@ class MainWindow(QMainWindow):
                 self.stack.addWidget(self.settings_window)
                 self.stack.addWidget(self.brightness_window)
                 self.stack.addWidget(self.wifi_window)
+                self.stack.addWidget(self.wifi_connect_window)
                 self.stack.addWidget(self.energy_profile_window)
 
                 layout.addWidget(self.stack)

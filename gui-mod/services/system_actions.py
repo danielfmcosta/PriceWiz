@@ -192,3 +192,60 @@ class SystemActions:
                 except Exception as exc:
                         print(f"Wi-Fi settings error: {exc}")
                         return False
+                
+        def open_keyboard(self) -> None:
+                try:
+                        subprocess.Popen(
+                                ["squeekboard"],
+                                stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL,
+                        )
+                except Exception:
+                        pass
+
+        def connect_to_wifi(
+                self,
+                ssid: str,
+                password: str,
+        ) -> tuple[bool, str]:
+
+                try:
+                        result = subprocess.run(
+                                [
+                                        "nmcli",
+                                        "dev",
+                                        "wifi",
+                                        "connect",
+                                        ssid,
+                                        "password",
+                                        password,
+                                ],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
+
+                        if result.returncode == 0:
+                                return (
+                                        True,
+                                        "Connected successfully",
+                                )
+
+                        error = result.stderr.strip()
+
+                        if "Secrets were required" in error:
+                                return (
+                                        False,
+                                        "Wrong password",
+                                )
+
+                        return (
+                                False,
+                                "Connection failed",
+                        )
+
+                except Exception:
+                        return (
+                                False,
+                                "Wi-Fi error",
+                        )

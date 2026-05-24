@@ -40,6 +40,7 @@ class GUIController(QObject):
                 self.settings_window = main_window.settings_window
                 self.brightness_window = main_window.brightness_window
                 self.wifi_window = main_window.wifi_window
+                self.wifi_connect_window = main_window.wifi_connect_window
                 self.energy_profile_window = main_window.energy_profile_window
 
                 self.current_payload: PriceWindowPayload | None = None
@@ -97,7 +98,12 @@ class GUIController(QObject):
                 self.wifi_window.refresh_button.clicked.connect(
                         self._handle_wifi_refresh
                 )
-
+                self.wifi_window.wifi_settings_button.clicked.connect(
+                        self._handle_wifi_connect
+                )
+                self.wifi_connect_window.back_button.clicked.connect(
+                        self._handle_back_to_wifi
+                )
                 self.settings_window.energy_profile_button.clicked.connect(
                         self._handle_energy_profile
                 )
@@ -217,6 +223,10 @@ class GUIController(QObject):
                         payload.timestamp
                 )
 
+                self.wifi_connect_window.update_timestamp(
+                        payload.timestamp
+                )
+
                 self._update_time_series_window()
 
         def _update_time_series_window(self) -> None:
@@ -307,6 +317,19 @@ class GUIController(QObject):
         def _handle_wifi_refresh(self) -> None:
                 print("WIFI REFRESH clicked")
                 self.wifi_window.refresh_wifi_status()
+
+        def _handle_wifi_connect(self) -> None:
+                print("WIFI CONNECT clicked")
+                self.main_window.stack.setCurrentWidget(
+                        self.wifi_connect_window
+                )
+
+        def _handle_back_to_wifi(self) -> None:
+                print("BACK TO WIFI clicked")
+                self.wifi_window.refresh_wifi_status()
+                self.main_window.stack.setCurrentWidget(
+                        self.wifi_window
+                )
 
         def _handle_back_to_settings(self) -> None:
                 print("BACK TO SETTINGS clicked")
