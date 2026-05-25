@@ -28,7 +28,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]), load_file("weather",{})
+        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]), load_file("weather",{}), load_file("profile",{})
 
 # =====================================================
 # CORE UTILS
@@ -72,6 +72,7 @@ def minmax(price):
                 mn = min(mn, price[i])
                 mx = max(mx, price[i])
         return mn, mx
+
 def chart(i, arr, c, h):
         n = h * 4
         s = max(1, n // 24)
@@ -209,21 +210,26 @@ def compute_pv_series(weather_data, pv_power_w):
 
         return pv_output
                         
+                        
+def profile_get(profile):
+        now = datetime.datetime.now()
+        prof = []
+        for off in range(0,4):
+                prof = prof + profile.get((now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),{})
+        return prof
 # =====================================================
 # COMPUTE
 # =====================================================
 def compute(request):
-        erse, omie,forecast,weather = load_data()
+        erse, omie, forecast, weather, profile = load_data()
         idx = min(191, max(0, time_index()))
         
         now = datetime.datetime.now()
 
-        
-        #⚠️⚠️FAKE DATA⚠️⚠️
-        day = True
         CO2 = 170
+
         weather_data = weather_get(weather,now)
-        
+        profile_data = profile_get(profile)
 
         tariff_type = request.get("tariff_type")
         tariff_period = request.get("tariff_period")
