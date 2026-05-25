@@ -302,9 +302,9 @@ class PriceWindow(QWidget):
 
         def _set_circle_color(self, color_name: str) -> None:
                 color_map = {
-                        "green": "#39d07a",
+                        "green": "#00d96f",
                         "yellow": "#f1c40f",
-                        "red": "#d14a4a",
+                        "red": "#ff4d4d",
                         "blue": "#4a90e2",
                 }
 

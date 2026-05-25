@@ -292,9 +292,9 @@ class ForecastBarChart(QWidget):
         @staticmethod
         def _map_bar_color(color_name: str) -> str:
                 color_map = {
-                        "green": "#39d07a",
+                        "green": "#00d96f",
                         "yellow": "#f1c40f",
-                        "red": "#ef5a4c",
+                        "red": "#ff4d4d",
                         "blue": "#4a90e2",
                 }
 

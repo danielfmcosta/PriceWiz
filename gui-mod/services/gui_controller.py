@@ -326,6 +326,7 @@ class GUIController(QObject):
 
         def _handle_back_to_wifi(self) -> None:
                 print("BACK TO WIFI clicked")
+                self.wifi_connect_window.system_actions.close_keyboard()
                 self.wifi_window.refresh_wifi_status()
                 self.main_window.stack.setCurrentWidget(
                         self.wifi_window

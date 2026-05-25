@@ -165,6 +165,19 @@ class WifiConnectWindow(QWidget):
                 )
 
                 self.status_label.setText(message)
+        
+        def mousePressEvent(self, event) -> None:
+                focused_widget = self.focusWidget()
+
+                if focused_widget in (
+                        self.ssid_input,
+                        self.password_input,
+                ):
+                        focused_widget.clearFocus()
+
+                self.system_actions.close_keyboard()
+
+                super().mousePressEvent(event)
 
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)

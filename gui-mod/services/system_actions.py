@@ -249,3 +249,14 @@ class SystemActions:
                                 False,
                                 "Wi-Fi error",
                         )
+        
+        def close_keyboard(self) -> None:
+                try:
+                        subprocess.run(
+                                ["pkill", "squeekboard"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
+                except Exception:
+                        pass
