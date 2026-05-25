@@ -213,9 +213,61 @@ def compute_pv_series(weather_data, pv_power_w):
                         
 def profile_get(profile):
         now = datetime.datetime.now()
-        prof = []
+        prof = { # 1 = 6 (for easier time crunching, divided 22-5 into 0-5 and 22-24)
+                0:{
+                        1: [0]*20,
+                        2: [0]*16,
+                        3: [0]*16,
+                        4: [0]*20,
+                        5: [0]*16,
+                        6: [0]*8
+                },
+                1:{
+                        
+                        1: [0]*20,
+                        2: [0]*16,
+                        3: [0]*16,
+                        4: [0]*20,
+                        5: [0]*16,
+                        6: [0]*8
+                },
+                2: {
+                        
+                        1: [0]*20,
+                        2: [0]*16,
+                        3: [0]*16,
+                        4: [0]*20,
+                        5: [0]*16,
+                        6: [0]*8
+                },
+                3: {
+                        
+                        1: [0]*20,
+                        2: [0]*16,
+                        3: [0]*16,
+                        4: [0]*20,
+                        5: [0]*16,
+                        6: [0]*8
+                },
+                4: {
+                        
+                        1: [0]*20,
+                        2: [0]*16,
+                        3: [0]*16,
+                        4: [0]*20,
+                        5: [0]*16,
+                        6: [0]*8
+                }
+        }
         for off in range(0,4):
-                prof = prof + profile.get((now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),{})
+                prof_day = profile.get((now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),{})
+                prof[off][1] = prof_day[:20]
+                prof[off][2] = prof_day[20:36]
+                prof[off][3] = prof_day[36:52]
+                prof[off][4] = prof_day[52:72]
+                prof[off][5] = prof_day[72:88]
+                prof[off][6] = prof_day[88:96]
+                
         return prof
 # =====================================================
 # COMPUTE
@@ -230,10 +282,11 @@ def compute(request):
 
         weather_data = weather_get(weather,now)
         profile_data = profile_get(profile)
+        # Depois de obteres os numeros de consumidores, fazer uma curva do estilo Curva_corrigida[idx]=curva[idx]*(a+bn^0.8)
 
         tariff_type = request.get("tariff_type")
         tariff_period = request.get("tariff_period")
-        supplier = request.get("supplier")
+        #supplier = request.get("supplier")
 
         # prices from GUI
         price1 = float(request.get("price1") or 0)
