@@ -28,7 +28,7 @@ def load_file(name, default):
                 return default
 
 def load_data():
-        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]), load_file("weather",{}), load_file("profile",{})
+        return load_file("erse", {}), load_file("omie", []), load_file("forecast",[]), load_file("weather",{}), load_file("profile",{}), load_file("co2",{})
 
 # =====================================================
 # CORE UTILS
@@ -138,11 +138,12 @@ def weather_icon(condition, day, now):
         )   
 
 def CO2_icon(CO2):
-        if CO2 < 150:
+        int = CO2.get("zones",{}).get("PT",{}).get("carbon_intensity",{})
+        if int < 150:
                 return os.path.join(
                         ASSETS_PATH,
                         "leaf.png")
-        if CO2 < 300:
+        if int < 300:
                 return os.path.join(
                         ASSETS_PATH,
                         "mixed.png")
@@ -273,16 +274,16 @@ def profile_get(profile):
 # COMPUTE
 # =====================================================
 def compute(request):
-        erse, omie, forecast, weather, profile = load_data()
+        erse, omie, forecast, weather, profile,co2 = load_data()
         idx = min(191, max(0, time_index()))
         
         now = datetime.datetime.now()
 
-        CO2 = 170
 
         weather_data = weather_get(weather,now)
         profile_data = profile_get(profile)
         # Depois de obteres os numeros de consumidores, fazer uma curva do estilo Curva_corrigida[idx]=curva[idx]*(a+bn^0.8)
+        intensity = co2.get("zones",{}).get("PT",{}).get("carbon_intensity",100)
 
         tariff_type = request.get("tariff_type")
         tariff_period = request.get("tariff_period")
@@ -337,7 +338,6 @@ def compute(request):
                         color_dynamic(price[i], mn, mx)
                         for i in range(len(price))
                 ]
-
         # ==========================================
         # NEXT PRICE CHANGE
         # ==========================================
@@ -352,6 +352,7 @@ def compute(request):
 
                         nxt_time = f"{(i//4)%24:02d}:{(i%4)*15:02d}"
                         break
+
         # ==========================================
         # OUTPUT
         # ==========================================
@@ -372,7 +373,7 @@ def compute(request):
                 "barchart12": chart(idx, price, colors, 12),
                 "barchart6": chart(idx, price, colors, 6),
                 "weather":{"curr":weather_data["air_temperature"][idx], "H":max(weather_data["air_temperature"]), "L":min(weather_data["air_temperature"]), "icon":weather_icon(weather_data["weather_code"][idx],weather_data["sunset"],now)},
-                "co2":{"index":CO2,"icon":CO2_icon(CO2)},
+                "co2":{"index":intensity,"icon":CO2_icon(co2)},
                 "pv_prod_72":pv_output[0:3*96],
                 "pv_prod_48":pv_output[0:2*96],
                 "pv_prod_24":pv_output[0:96],
@@ -380,7 +381,6 @@ def compute(request):
                 "pv_prod_12":pv_output[0:48],
                 "pv_prod_6":pv_output[0:24],
         }
-
 # =====================================================
 # SOCKET
 # =====================================================
