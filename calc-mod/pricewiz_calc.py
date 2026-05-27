@@ -99,7 +99,7 @@ def merge_data(omie,forecast):
         for i in range(1,96):
                 if inc[i] == 0:
                         inc[i] = comp[i]
-        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96) #+ forecast.get("+3",[0]*96) + forecast.get("+4",[0]*96)
+        raw = omie.get("0",[0]*96) + inc + forecast.get("+2",[0]*96) + forecast.get("+3",[0]*96)
         return [p/1000 for p in raw if isinstance(p, (int, float))]
 
 # =====================================================
@@ -178,7 +178,7 @@ def weather_get(weather,now):
     
 def compute_pv_series(weather_data, pv_power_w):
 
-        pv_output = {}
+        pv_output = []
 
         for day in ["0", "+1", "+2"]:
 
@@ -206,7 +206,7 @@ def compute_pv_series(weather_data, pv_power_w):
 
                         pv_series.append(pv_power)
 
-                pv_output[day] = pv_series
+                pv_output = pv_output + pv_series
 
         return pv_output
                         
