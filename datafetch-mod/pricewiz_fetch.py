@@ -1380,7 +1380,12 @@ def write_entsoe_past(config: dict,
                         return False
                 out_dir = resolve_output_dir(config)
                 prefix = config["entsoe"]["past_prefix"]
-                first_hour = dt.datetime.combine(start, dt.time.min)
+                # Anchor must be tz-aware UTC: _entsoe_xml_to_hourly keys its
+                # buckets with aware datetimes (fromisoformat of the "...Z"
+                # timeInterval start), and a naive anchor never hash-matches
+                # those keys, so every slot would silently zero-fill.
+                first_hour = dt.datetime.combine(start, dt.time.min,
+                                                 dt.timezone.utc)
                 total_hours = (end - start).days * 24
                 written: list[tuple[str, Path, int]] = []
                 tokens = set(per_token.keys()) | set(ENTSOE_REQUIRED_TYPES)

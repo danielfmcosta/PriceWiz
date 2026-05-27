@@ -22,6 +22,8 @@ Thumbs.db
 
 # Environment variables
 .env
+*.env
+datafetch-mod/api_keys.env
 
 # Logs
 *.log
