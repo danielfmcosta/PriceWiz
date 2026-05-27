@@ -1,9 +1,17 @@
 [Unit]
-Description=PriceWiz ERSE tariff matrix (one-shot)
+Description=PriceWiz static datasets: ERSE tariffs + company tariffs + profile (one-shot)
 After=network-online.target
 
 [Service]
 Type=oneshot
+# These three are the rarely-changing, table/file-driven datasets:
+#   --erse-only      regulatory tariff matrix (built in-code)
+#   --company-only   supplier reference tariffs (built in-code)
+#   --profile-only   E-REDES consumption profile (from the annual .xlsx)
+# company/profile are prefixed "-" so a failure (e.g. the workbook not yet
+# copied) does not abort the whole unit or block the others.
 ExecStart=/usr/bin/env python3 %h/pricewiz/pricewiz_fetch.py --erse-only
+ExecStart=-/usr/bin/env python3 %h/pricewiz/pricewiz_fetch.py --company-only
+ExecStart=-/usr/bin/env python3 %h/pricewiz/pricewiz_fetch.py --profile-only
 WorkingDirectory=%h/pricewiz
 Nice=10

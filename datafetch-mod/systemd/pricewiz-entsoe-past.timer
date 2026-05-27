@@ -1,0 +1,14 @@
+[Unit]
+Description=Run PriceWiz ENTSO-E past-year fetch weekly
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# A rolling one-year window barely shifts day to day, so weekly is plenty and
+# avoids hammering the ENTSO-E API. Monday 04:00, an hour after the ERSE job,
+# so the two heavy/weekly tasks do not overlap.
+OnCalendar=Mon *-*-* 04:00:00
+Persistent=true
+Unit=pricewiz-entsoe-past.service
+
+[Install]
+WantedBy=timers.target

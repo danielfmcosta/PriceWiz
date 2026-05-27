@@ -1,0 +1,14 @@
+[Unit]
+Description=Run PriceWiz CO2 fetch hourly
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# Electricity Maps publishes a fresh "latest" carbon-intensity value each
+# hour; fire shortly after boot, then hourly. Persistent catches up misses.
+OnBootSec=3min
+OnUnitActiveSec=1h
+Persistent=true
+Unit=pricewiz-co2.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=PriceWiz ENTSO-E day-ahead wind/solar forecast (one-shot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/pricewiz/api_keys.systemd.env
+ExecStart=/usr/bin/env python3 %h/pricewiz/pricewiz_fetch.py --entsoe-future-only
+WorkingDirectory=%h/pricewiz
+Nice=10

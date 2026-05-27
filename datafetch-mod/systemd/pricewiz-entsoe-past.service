@@ -1,0 +1,12 @@
+[Unit]
+Description=PriceWiz ENTSO-E 1-year past generation fetch (one-shot, heavy)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/pricewiz/api_keys.systemd.env
+ExecStart=/usr/bin/env python3 %h/pricewiz/pricewiz_fetch.py --entsoe-past-only
+WorkingDirectory=%h/pricewiz
+# Lowest priority: this is ~13 monthly requests per generation source.
+Nice=15

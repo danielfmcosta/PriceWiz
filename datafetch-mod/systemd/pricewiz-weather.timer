@@ -1,0 +1,14 @@
+[Unit]
+Description=Run PriceWiz weather fetch every 3 hours
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# Open-Meteo reruns its forecast model a few times a day; every 3 hours keeps
+# the 3-day forecast fresh without over-polling.
+OnBootSec=3min
+OnUnitActiveSec=3h
+Persistent=true
+Unit=pricewiz-weather.service
+
+[Install]
+WantedBy=timers.target

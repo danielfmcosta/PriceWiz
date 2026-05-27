@@ -1,0 +1,15 @@
+[Unit]
+Description=Run PriceWiz ENTSO-E future-generation fetch hourly
+Documentation=https://github.com/FDanielPacheco/PriceWiz
+
+[Timer]
+# future_eolic/future_solar are anchored "hour 0 = current UTC hour", so the
+# file must be refreshed hourly to keep that anchor aligned with wall-clock
+# time, even though the underlying forecast only refreshes ~daily.
+OnBootSec=4min
+OnUnitActiveSec=1h
+Persistent=true
+Unit=pricewiz-entsoe-future.service
+
+[Install]
+WantedBy=timers.target
