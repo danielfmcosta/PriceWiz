@@ -222,10 +222,30 @@ class ForecastBarChart(QWidget):
                 painter.setFont(QFont("Arial", 15))
 
                 baseline_y = int(base_y)
-                top_label_y = int(top_margin + 6)
+                top_label_y = int(top_margin + 7)
 
                 painter.drawText(label_x, baseline_y, f"{min_value:.3f}")
                 painter.drawText(label_x, top_label_y, f"{max_value:.3f}")
+                
+                dash_pen = QPen(QColor("#8a8a8a"))
+                dash_pen.setStyle(Qt.DashLine)
+                dash_pen.setWidthF(1.0)
+
+                painter.setPen(dash_pen)
+
+                painter.drawLine(
+                        left_margin,
+                        top_margin,
+                        self.width() - right_margin,
+                        top_margin,
+                )
+
+                painter.drawLine(
+                        left_margin,
+                        base_y,
+                        self.width() - right_margin,
+                        base_y,
+                )
 
                 for index in range(slot_count):
                         x = (
@@ -252,7 +272,7 @@ class ForecastBarChart(QWidget):
 
                                 bar_height = max(
                                         26.0,
-                                        chart_height * normalized * 0.94,
+                                        chart_height * normalized,
                                 )
                                 y = base_y - bar_height
 
