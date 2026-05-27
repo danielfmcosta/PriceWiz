@@ -105,6 +105,21 @@ class TestParamValidation(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                         pwf.validate_params(bad)
 
+        def test_rejects_negative_co2_beta(self):
+                """beta_co2 is sign-locked >= 0: a dirtier grid never
+                lowers the price tilt."""
+                bad = dict(pwf.DEFAULT_PARAMS, beta_co2=-1.0)
+                with self.assertRaises(AssertionError):
+                        pwf.validate_params(bad)
+
+        def test_rejects_non_positive_co2_span(self):
+                for bad_span in (0.0, -10.0):
+                        with self.subTest(co2_span=bad_span):
+                                bad = dict(pwf.DEFAULT_PARAMS,
+                                           co2_span=bad_span)
+                                with self.assertRaises(AssertionError):
+                                        pwf.validate_params(bad)
+
 
 # --------------------------------------------------------------------------
 # Seasonal mean
@@ -161,9 +176,11 @@ class TestExogContribution(unittest.TestCase):
 
         def test_at_baseline_zero_contribution(self):
                 p = pwf.DEFAULT_PARAMS
+                # Each deviation driver at its X_bar -> zero; the centred
+                # co2 driver at tilt 0 -> zero.
                 row = {"wind": p["wind_bar"], "solar": p["solar_bar"],
                        "load": p["load_bar"], "gas": p["gas_bar"],
-                       "co2": p["co2_bar"]}
+                       "co2": 0.0}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertEqual(total, 0.0)
 
@@ -171,7 +188,7 @@ class TestExogContribution(unittest.TestCase):
                 p = pwf.DEFAULT_PARAMS
                 row = {"wind": p["wind_bar"] + 1,
                        "solar": p["solar_bar"], "load": p["load_bar"],
-                       "gas": p["gas_bar"], "co2": p["co2_bar"]}
+                       "gas": p["gas_bar"], "co2": 0.0}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertLess(total, 0)
 
@@ -179,9 +196,45 @@ class TestExogContribution(unittest.TestCase):
                 p = pwf.DEFAULT_PARAMS
                 row = {"wind": p["wind_bar"], "solar": p["solar_bar"],
                        "load": p["load_bar"], "gas": p["gas_bar"] + 1,
-                       "co2": p["co2_bar"]}
+                       "co2": 0.0}
                 total, _ = pwf._exog_contribution(row, p)
                 self.assertGreater(total, 0)
+
+        def test_positive_co2_tilt_raises_price(self):
+                """A dirty-grid tilt (positive co2 value) pushes price
+                UP — co2 is the centred driver, no X_bar subtraction."""
+                p = pwf.DEFAULT_PARAMS
+                row = {"co2": 0.8}      # strongly dirty tilt
+                total, breakdown = pwf._exog_contribution(row, p)
+                self.assertGreater(breakdown["co2"], 0.0)
+                self.assertAlmostEqual(
+                        breakdown["co2"], p["beta_co2"] * 0.8, places=6)
+
+        def test_negative_co2_tilt_lowers_price(self):
+                """A clean-grid tilt (negative co2 value) pushes price
+                DOWN."""
+                p = pwf.DEFAULT_PARAMS
+                row = {"co2": -0.6}     # strongly clean tilt
+                total, breakdown = pwf._exog_contribution(row, p)
+                self.assertLess(breakdown["co2"], 0.0)
+
+        def test_co2_zero_tilt_contributes_nothing(self):
+                """An average grid mix (tilt 0) or a missing co2 reading
+                contributes exactly nothing."""
+                p = pwf.DEFAULT_PARAMS
+                _, b_none = pwf._exog_contribution({"co2": None}, p)
+                self.assertEqual(b_none["co2"], 0.0)
+                _, b_zero = pwf._exog_contribution({"co2": 0.0}, p)
+                self.assertEqual(b_zero["co2"], 0.0)
+
+        def test_co2_tilt_contribution_is_bounded_by_beta(self):
+                """The co2 tilt lives in (-1, 1), so its price
+                contribution can never exceed beta_co2 in magnitude."""
+                p = pwf.DEFAULT_PARAMS
+                for tilt in (-0.99, -0.5, 0.3, 0.99):
+                        _, b = pwf._exog_contribution({"co2": tilt}, p)
+                        self.assertLessEqual(abs(b["co2"]),
+                                             p["beta_co2"])
 
         def test_missing_key_contributes_zero(self):
                 """An exog key absent from the record should contribute
@@ -191,6 +244,7 @@ class TestExogContribution(unittest.TestCase):
                         row, pwf.DEFAULT_PARAMS)
                 self.assertEqual(breakdown["solar"], 0.0)
                 self.assertEqual(breakdown["load"], 0.0)
+                self.assertEqual(breakdown["co2"], 0.0)
                 self.assertNotEqual(breakdown["wind"], 0.0)
 
 
@@ -276,7 +330,166 @@ class TestDriverReaders(unittest.TestCase):
                         self.config, self.origin, 24)
                 self.assertEqual(track, [None] * 24)
 
-        # --- co2 ---
+        # --- solar robustness: interior-gap interpolation ---
+        def test_ghi_interior_gap_is_interpolated(self):
+                """An isolated null GHI sample between two real readings
+                must be linearly interpolated, not left as None."""
+                track = [100.0, None, None, 400.0]
+                filled = pwf._interpolate_interior_gaps(track, max_gap=8)
+                self.assertEqual(filled[0], 100.0)
+                self.assertAlmostEqual(filled[1], 200.0, places=6)
+                self.assertAlmostEqual(filled[2], 300.0, places=6)
+                self.assertEqual(filled[3], 400.0)
+
+        def test_ghi_leading_trailing_gaps_left_alone(self):
+                """Leading/trailing None runs cannot be bracketed and
+                must be preserved (we never extrapolate)."""
+                track = [None, 100.0, 200.0, None]
+                filled = pwf._interpolate_interior_gaps(track)
+                self.assertIsNone(filled[0])
+                self.assertIsNone(filled[3])
+
+        def test_ghi_long_gap_not_filled(self):
+                """A gap longer than max_gap is left as None — we do not
+                fabricate a whole missing afternoon."""
+                track = [10.0] + [None] * 20 + [10.0]
+                filled = pwf._interpolate_interior_gaps(track, max_gap=8)
+                self.assertTrue(all(v is None for v in filled[1:21]))
+
+        def test_solar_track_repairs_dropped_midday_sample(self):
+                """End-to-end: a single dropped GHI sample at midday is
+                interpolated so the solar driver has no false zero."""
+                # ENTSO-E covers 24h at 5 GW.
+                (self.path / "future_solar.data").write_text(
+                        json.dumps([5000.0] * 24))
+                today = dt.date.today()
+                origin_offset = (self.origin.date() - today).days
+                # Build a bright day, then punch ONE null at slot 48.
+                ghi = [500.0] * 96
+                ghi[48] = None
+                days = {}
+                for k in (origin_offset, origin_offset + 1,
+                          origin_offset + 2):
+                        key = (f"+{k}" if k > 0 else "0" if k == 0
+                               else f"{k}")
+                        days[key] = {"ghi": list(ghi),
+                                     "dni": [None] * 96,
+                                     "air_temp": [None] * 96}
+                (self.path / "irradiance.data").write_text(
+                        json.dumps({"days": days}))
+                track = pwf._build_solar_track(
+                        self.config, self.origin, 288)
+                # Slot 48 of D+2 (index 96 + 48 = 144) is outside the
+                # ENTSO-E window and had a null GHI — it must have been
+                # repaired, so it is non-zero (not a false midday zero).
+                self.assertIsNotNone(track[144])
+                self.assertGreater(track[144], 0.0)
+
+        # --- solar robustness: dawn/dusk non-linearity ---
+        def test_daylight_weight_ramp(self):
+                """_daylight_weight is 0 below GHI_DARK, 1 above
+                GHI_BRIGHT, and monotone in between."""
+                self.assertEqual(pwf._daylight_weight(0.0), 0.0)
+                self.assertEqual(
+                        pwf._daylight_weight(pwf.GHI_DARK), 0.0)
+                self.assertEqual(
+                        pwf._daylight_weight(pwf.GHI_BRIGHT), 1.0)
+                self.assertEqual(pwf._daylight_weight(10000.0), 1.0)
+                mid = (pwf.GHI_DARK + pwf.GHI_BRIGHT) / 2.0
+                w_mid = pwf._daylight_weight(mid)
+                self.assertGreater(w_mid, 0.0)
+                self.assertLess(w_mid, 1.0)
+                # Monotone
+                lo = pwf._daylight_weight(mid - 20)
+                hi = pwf._daylight_weight(mid + 20)
+                self.assertLess(lo, w_mid)
+                self.assertLess(w_mid, hi)
+
+        def test_solar_dawn_is_suppressed_vs_linear(self):
+                """At a dim dawn slot the projected generation must be
+                LOWER than a naive linear (k*G) projection — the
+                daylight weight bends the curve down at low light."""
+                # ENTSO-E: a bright midday block we can fit k on, and
+                # nothing for the dawn slots we want to test.
+                solar = [0.0] * 24
+                for h in range(10, 15):       # 10:00-15:00 bright
+                        solar[h] = 6000.0
+                (self.path / "future_solar.data").write_text(
+                        json.dumps(solar))
+                today = dt.date.today()
+                origin_offset = (self.origin.date() - today).days
+                # GHI: bright at midday (matches ENTSO-E), dim at dawn.
+                ghi = [0.0] * 96
+                for slot in range(40, 60):    # midday bright
+                        ghi[slot] = 600.0
+                ghi[28] = 60.0                # a dim dawn slot (07:00)
+                days = {}
+                for k in (origin_offset, origin_offset + 1,
+                          origin_offset + 2):
+                        key = (f"+{k}" if k > 0 else "0" if k == 0
+                               else f"{k}")
+                        days[key] = {"ghi": list(ghi),
+                                     "dni": [None] * 96,
+                                     "air_temp": [None] * 96}
+                (self.path / "irradiance.data").write_text(
+                        json.dumps({"days": days}))
+                track = pwf._build_solar_track(
+                        self.config, self.origin, 288)
+                # k fitted on bright midday slots ~ 6 GW / 600 = 0.01.
+                # Dawn slot 28 of D+2 -> index 96 + 28 = 124, GHI 60.
+                naive = 0.01 * 60.0
+                self.assertIsNotNone(track[124])
+                # The weighted projection must be strictly below naive.
+                self.assertLess(track[124], naive)
+                self.assertGreaterEqual(track[124], 0.0)
+
+        # --- solar robustness: climatology fallback ---
+        def test_solar_climatology_fills_tail_without_irradiance(self):
+                """With NO irradiance.data, the post-24h tail must still
+                be filled — from the ENTSO-E daily-shape climatology —
+                instead of collapsing to None."""
+                # A clear diurnal shape over 24h: zero at night, a bell
+                # around midday.
+                solar = []
+                for h in range(24):
+                        bell = max(0.0, 1.0 - abs(h - 12) / 6.0) * 8000.0
+                        solar.append(bell)
+                (self.path / "future_solar.data").write_text(
+                        json.dumps(solar))
+                # No irradiance.data on disk.
+                track = pwf._build_solar_track(
+                        self.config, self.origin, 288)
+                # First 24h from ENTSO-E.
+                self.assertIsNotNone(track[48])     # midday D+1
+                # Tail (D+2, D+3) filled by climatology -> midday slots
+                # non-zero, night slots ~zero.
+                self.assertIsNotNone(track[96 + 48])    # midday D+2
+                self.assertGreater(track[96 + 48], 0.0)
+                self.assertIsNotNone(track[192 + 48])   # midday D+3
+                self.assertGreater(track[192 + 48], 0.0)
+                # Climatology preserves the shape: midday > midnight.
+                self.assertGreater(track[192 + 48], track[192 + 0])
+
+        def test_solar_climatology_repeats_daily_shape(self):
+                """The climatology tail should reproduce the average
+                same-slot ENTSO-E value — D+2 midday ~ D+1 midday."""
+                solar = []
+                for h in range(24):
+                        bell = max(0.0, 1.0 - abs(h - 12) / 6.0) * 8000.0
+                        solar.append(bell)
+                (self.path / "future_solar.data").write_text(
+                        json.dumps(solar))
+                track = pwf._build_solar_track(
+                        self.config, self.origin, 288)
+                # Slot 48 (12:00) D+1 vs D+2 vs D+3 should match: the
+                # ENTSO-E block is one day, so the climatology of that
+                # one day repeats verbatim.
+                self.assertAlmostEqual(track[48], track[96 + 48],
+                                       places=4)
+                self.assertAlmostEqual(track[48], track[192 + 48],
+                                       places=4)
+
+        # --- co2 driver: carbon-intensity non-linear tilt ---
         def test_co2_uses_PT_carbon_intensity(self):
                 payload = {"zones": {
                         "PT": {"carbon_intensity": 200.0,
@@ -286,11 +499,75 @@ class TestDriverReaders(unittest.TestCase):
                 }}
                 (self.path / "co2.data").write_text(json.dumps(payload))
                 track = pwf._build_co2_track(self.config, 8)
-                # At baseline ci=200 gCO2/kWh the signal equals co2_bar
-                # exactly (deviation = 0 -> no contribution at all).
                 self.assertEqual(len(track), 8)
-                self.assertAlmostEqual(
-                        track[0], pwf.DEFAULT_PARAMS["co2_bar"], places=6)
+                # carbon_intensity == co2_bar (200) -> tilt exactly 0.
+                self.assertAlmostEqual(track[0], 0.0, places=9)
+
+        def test_co2_dirty_grid_gives_positive_tilt(self):
+                """carbon_intensity well above co2_bar -> positive tilt
+                (dirty grid => CCGT likely on margin => price up)."""
+                payload = {"zones": {
+                        "PT": {"carbon_intensity": 380.0,
+                               "data_time": "...", "is_estimated": False},
+                }}
+                (self.path / "co2.data").write_text(json.dumps(payload))
+                track = pwf._build_co2_track(self.config, 4)
+                self.assertGreater(track[0], 0.0)
+                # Tilt is bounded in (-1, 1).
+                self.assertLess(track[0], 1.0)
+
+        def test_co2_clean_grid_gives_negative_tilt(self):
+                """carbon_intensity well below co2_bar -> negative
+                tilt."""
+                payload = {"zones": {
+                        "PT": {"carbon_intensity": 60.0,
+                               "data_time": "...", "is_estimated": False},
+                }}
+                (self.path / "co2.data").write_text(json.dumps(payload))
+                track = pwf._build_co2_track(self.config, 4)
+                self.assertLess(track[0], 0.0)
+                self.assertGreater(track[0], -1.0)
+
+        def test_co2_tilt_is_bounded_and_saturates(self):
+                """Even an absurdly dirty grid cannot push the tilt past
+                the (-1, 1) bound — saturation by construction."""
+                payload = {"zones": {
+                        "PT": {"carbon_intensity": 5000.0,
+                               "data_time": "...", "is_estimated": False},
+                }}
+                (self.path / "co2.data").write_text(json.dumps(payload))
+                track = pwf._build_co2_track(self.config, 2)
+                self.assertLess(track[0], 1.0)
+                self.assertGreater(track[0], 0.9)  # near, not past, 1
+
+        def test_co2_tilt_symmetric_around_reference(self):
+                """A reading co2_span above co2_bar and one co2_span
+                below should give equal-and-opposite tilts."""
+                p = pwf.DEFAULT_PARAMS
+                hi = p["co2_bar"] + p["co2_span"]
+                lo = p["co2_bar"] - p["co2_span"]
+                for ci, sign in ((hi, +1), (lo, -1)):
+                        payload = {"zones": {"PT": {
+                                "carbon_intensity": ci}}}
+                        (self.path / "co2.data").write_text(
+                                json.dumps(payload))
+                        t = pwf._build_co2_track(self.config, 1)[0]
+                        # x = +/-1 -> tilt = +/- 1/sqrt(2)
+                        self.assertAlmostEqual(
+                                t, sign * (1.0 / (2.0 ** 0.5)), places=6)
+
+        def test_co2_monotone_in_intensity(self):
+                """Higher carbon_intensity must never yield a lower
+                tilt."""
+                tilts = []
+                for ci in (50.0, 150.0, 250.0, 400.0):
+                        payload = {"zones": {"PT": {
+                                "carbon_intensity": ci}}}
+                        (self.path / "co2.data").write_text(
+                                json.dumps(payload))
+                        tilts.append(
+                                pwf._build_co2_track(self.config, 1)[0])
+                self.assertEqual(tilts, sorted(tilts))
 
         def test_co2_falls_back_to_any_zone_when_PT_missing(self):
                 payload = {"zones": {
@@ -299,35 +576,70 @@ class TestDriverReaders(unittest.TestCase):
                 }}
                 (self.path / "co2.data").write_text(json.dumps(payload))
                 track = pwf._build_co2_track(self.config, 4)
-                # PT absent -> ES used; same baseline so co2_bar.
-                self.assertAlmostEqual(
-                        track[0], pwf.DEFAULT_PARAMS["co2_bar"], places=6)
+                self.assertAlmostEqual(track[0], 0.0, places=9)
 
         def test_co2_missing_file_returns_None_track(self):
                 track = pwf._build_co2_track(self.config, 5)
                 self.assertEqual(track, [None] * 5)
 
-        def test_co2_constant_over_horizon(self):
+        def test_co2_negative_intensity_rejected(self):
+                """A nonsensical negative carbon_intensity -> None
+                track, never a crash."""
                 payload = {"zones": {
-                        "PT": {"carbon_intensity": 400.0,
-                               "data_time": "...", "is_estimated": False},
-                }}
+                        "PT": {"carbon_intensity": -10.0}}}
+                (self.path / "co2.data").write_text(json.dumps(payload))
+                track = pwf._build_co2_track(self.config, 3)
+                self.assertEqual(track, [None] * 3)
+
+        def test_co2_constant_over_horizon(self):
+                """co2.data is a snapshot — the tilt is held constant
+                (persistence) across the whole horizon."""
+                payload = {"zones": {
+                        "PT": {"carbon_intensity": 320.0}}}
                 (self.path / "co2.data").write_text(json.dumps(payload))
                 track = pwf._build_co2_track(self.config, 20)
-                self.assertEqual(len(set(track)), 1,
-                                 "Persistence forecast should be constant")
+                self.assertEqual(len(set(track)), 1)
+
+        # --- the _co2_tilt mapping itself ---
+        def test_co2_tilt_zero_at_reference(self):
+                p = pwf.DEFAULT_PARAMS
+                self.assertEqual(
+                        pwf._co2_tilt(p["co2_bar"], p["co2_bar"],
+                                      p["co2_span"]),
+                        0.0)
+
+        def test_co2_tilt_bounded_in_open_unit_interval(self):
+                p = pwf.DEFAULT_PARAMS
+                for ci in (0.0, 50.0, 200.0, 1000.0, 1e6):
+                        t = pwf._co2_tilt(ci, p["co2_bar"],
+                                          p["co2_span"])
+                        self.assertGreater(t, -1.0)
+                        self.assertLess(t, 1.0)
 
         # --- build_exog_records (assembly) ---
         def test_build_exog_records_load_and_gas_always_None(self):
                 """load and gas have no Data Fetch source today —
-                build_exog_records must emit None for those keys at every
-                slot, so the contribution evaluates to 0."""
+                build_exog_records emits None for those keys at every
+                slot.  co2 IS fed (the carbon-intensity tilt)."""
+                payload = {"zones": {
+                        "PT": {"carbon_intensity": 320.0}}}
+                (self.path / "co2.data").write_text(json.dumps(payload))
                 recs = pwf.build_exog_records(
                         self.config, self.origin, 5)
                 self.assertEqual(len(recs), 5)
                 for r in recs:
                         self.assertIsNone(r["load"])
                         self.assertIsNone(r["gas"])
+                        # co2 IS populated from co2.data (a tilt value).
+                        self.assertIsNotNone(r["co2"])
+
+        def test_build_exog_records_co2_none_without_file(self):
+                """With no co2.data on disk the co2 key degrades to
+                None (zero contribution)."""
+                recs = pwf.build_exog_records(
+                        self.config, self.origin, 3)
+                for r in recs:
+                        self.assertIsNone(r["co2"])
 
 
 # --------------------------------------------------------------------------

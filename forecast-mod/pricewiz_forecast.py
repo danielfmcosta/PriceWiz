@@ -141,7 +141,22 @@ DEFAULT_PARAMS = {
         "beta_solar": -3.20,          # EUR/MWh per GW above solar_bar
         "beta_load":   4.50,          # EUR/MWh per GW above load_bar
         "beta_gas":    1.80,          # ~1/eta_CCGT; pass-through to price
-        "beta_co2":    0.40,          # emission_factor * pass-through
+        # --- CO2 driver ---
+        #  NOTE ON SEMANTICS.  beta_co2 historically meant "EUR/MWh per
+        #  EUR/t of EU-ETS allowance price" and the driver was a plain
+        #  linear deviation beta_co2 * (price - co2_bar).  There is no
+        #  upstream EU-ETS price feed; what the Data Fetch team actually
+        #  publishes (co2.data) is grid carbon INTENSITY in gCO2eq/kWh,
+        #  a different quantity.
+        #
+        #  This module therefore re-purposes the SINGLE co2 driver: it is
+        #  now fed carbon intensity and its contribution is a NON-LINEAR,
+        #  CENTRED TILT (see _co2_tilt and _exog_contribution).  beta_co2
+        #  is the amplitude of that tilt in EUR/MWh — a dirty grid mix
+        #  tilts the price up by at most ~beta_co2, a clean mix down by
+        #  the same bound, an average mix not at all.  The driver key
+        #  stays "co2" so no other module / params file changes.
+        "beta_co2":    6.0,           # EUR/MWh amplitude of the CO2 tilt
         # --- Prediction band ---
         "sigma_e":    12.0,           # residual std at h=96 slots (EUR/MWh)
         "z_90":        1.645,         # one-sided 90% normal quantile
@@ -150,11 +165,19 @@ DEFAULT_PARAMS = {
         "solar_bar":   4.5,           # Iberian average solar output (GW)
         "load_bar":   30.0,           # Iberian average total load (GW)
         "gas_bar":    32.0,           # TTF baseline (EUR/MWh_th)
-        "co2_bar":    78.0,           # EU-ETS baseline (EUR/t) — NOT same
-                                      # as gCO2/kWh; see _build_co2_track().
+        # --- CO2 tilt shape (carbon intensity, gCO2eq/kWh) ---
+        "co2_bar":   200.0,           # carbon-intensity reference: an
+                                      # intensity equal to co2_bar yields
+                                      # zero tilt (Iberian grid average).
+        "co2_span":  150.0,           # gCO2/kWh half-range setting how
+                                      # fast the tilt saturates; an
+                                      # intensity co2_span away from
+                                      # co2_bar reaches ~70% of the bound.
 }
 
 ## @brief Keys we use internally to assemble the exogenous record per slot.
+#  "co2" carries grid carbon intensity (gCO2eq/kWh); its contribution is
+#  a non-linear centred tilt rather than a linear deviation.
 EXOG_KEYS = ("wind", "solar", "load", "gas", "co2")
 
 
@@ -255,6 +278,7 @@ def validate_params(p: dict) -> None:
         assert p["beta_load"]  >= 0,       f"beta_load must be >= 0:  {p['beta_load']}"
         assert p["beta_gas"]   >= 0,       f"beta_gas must be >= 0:   {p['beta_gas']}"
         assert p["beta_co2"]   >= 0,       f"beta_co2 must be >= 0:   {p['beta_co2']}"
+        assert p["co2_span"]   > 0,        f"co2_span must be positive: {p['co2_span']}"
 
 
 # --- seasonal mean (15-min granularity) ----------------------------------
@@ -383,55 +407,77 @@ def _build_wind_track(config: dict,
         return _expand_hourly_mw_to_slots(data, origin, horizon)
 
 
-## @brief Build the solar driver track (GW) for the entire horizon.
+## @brief A smooth dawn/dusk weight for the GHI->generation mapping.
 #
-#  Two sources of information are available:
-#    * future_solar.data — ENTSO-E next-24h hourly forecast (MW).
-#    * irradiance.data   — Open-Meteo per-day 15-min GHI for days
-#                          "0", "+1", "+2" (W/m^2).
+#  The GHI->GW relationship is not a single straight line through the
+#  origin.  At very low irradiance (sun near the horizon) a PV fleet
+#  produces disproportionately little: the panels see a grazing
+#  incidence angle, inverters sit below their start-up threshold, and
+#  low-light conversion losses dominate.  Treating dawn GHI with the
+#  same ratio as midday GHI therefore OVER-estimates early-morning and
+#  late-evening generation.
 #
-#  We use future_solar.data as the level anchor (it is the only one with
-#  installed-capacity context) and project beyond its end using
-#  irradiance.data with a simple constant-of-proportionality estimate:
-#  if we know that at slot s1 we have G1 W/m^2 and the ENTSO-E forecast
-#  is S1 GW, then at slot s2 with G2 W/m^2 the projected solar generation
-#  is roughly  (G2 / G1) * S1.  This sidesteps the need for a capacity
-#  number we do not have.
-def _build_solar_track(config: dict,
-                       origin: dt.datetime,
-                       horizon: int) -> list[Optional[float]]:
-        out_dir = resolve_output_dir(config)
-        entsoe = _read_json(out_dir / config["forecast"]["solar_file"])
-        track = _expand_hourly_mw_to_slots(entsoe if isinstance(entsoe, list)
-                                            else [], origin, horizon)
-        # Enrich the tail of the horizon (slots where ENTSO-E has nothing
-        # to say) with the irradiance-scaled projection.
-        irr = _read_json(out_dir / config["forecast"]["irradiance_file"])
-        ghi_track = _build_ghi_track(irr, origin, horizon)
-        # Compute the GW-per-(W/m^2) ratio from slots where BOTH sources
-        # have data and irradiance is meaningful (>50 W/m^2 — avoids
-        # division by tiny dawn values).
-        ratios = [track[i] / ghi_track[i]
-                  for i in range(horizon)
-                  if (track[i] is not None
-                      and ghi_track[i] is not None
-                      and ghi_track[i] > 50.0)]
-        if not ratios:
-                return track  # No way to project; keep tail as None
-        # Median is more robust than the mean to a single outlier slot.
-        ratios.sort()
-        k = ratios[len(ratios) // 2]
-        for i in range(horizon):
-                if track[i] is None and ghi_track[i] is not None:
-                        track[i] = max(0.0, k * ghi_track[i])
-        return track
+#  We capture this with a soft ramp: irradiance below GHI_DARK counts as
+#  zero generation, irradiance above GHI_BRIGHT is "full-efficiency"
+#  linear, and in between the weight rises smoothly (smoothstep).  The
+#  weight multiplies the linear ratio, so the effective generation is
+#  ``weight(G) * k * G`` — concave at low light, linear at high light.
+GHI_DARK = 20.0       # W/m^2 below which PV output is treated as ~0
+GHI_BRIGHT = 200.0    # W/m^2 above which the GHI->GW map is fully linear
 
 
-## @brief Pull a 15-min GHI track (W/m^2) starting at the forecast origin.
+def _daylight_weight(ghi: float) -> float:
+        """Smoothstep ramp in [0, 1] over [GHI_DARK, GHI_BRIGHT]."""
+        if ghi <= GHI_DARK:
+                return 0.0
+        if ghi >= GHI_BRIGHT:
+                return 1.0
+        x = (ghi - GHI_DARK) / (GHI_BRIGHT - GHI_DARK)
+        # smoothstep: 3x^2 - 2x^3 — zero slope at both ends.
+        return x * x * (3.0 - 2.0 * x)
+
+
+## @brief Fill short interior gaps in a numeric track by linear
+#  interpolation.  Leading/trailing None runs are left untouched (we
+#  cannot interpolate without a bracketing value on both sides); only
+#  gaps strictly between two known samples and no longer than
+#  @p max_gap slots are filled.  This rescues the common case where
+#  Open-Meteo drops one or two isolated minutely_15 samples mid-day —
+#  without it, those slots would wrongly read "no sun at noon".
+def _interpolate_interior_gaps(track: list[Optional[float]],
+                               max_gap: int = 8) -> list[Optional[float]]:
+        out = list(track)
+        n = len(out)
+        i = 0
+        while i < n:
+                if out[i] is not None:
+                        i += 1
+                        continue
+                # Found the start of a None run; find its end.
+                j = i
+                while j < n and out[j] is None:
+                        j += 1
+                left = out[i - 1] if i > 0 else None
+                right = out[j] if j < n else None
+                gap = j - i
+                if left is not None and right is not None and gap <= max_gap:
+                        step = (right - left) / (gap + 1)
+                        for k in range(gap):
+                                out[i + k] = left + step * (k + 1)
+                i = j
+        return out
+
+
+## @brief Pull a 15-min GHI track (W/m^2) starting at the forecast
+#  origin, with short interior gaps interpolated.
+#
 #  irradiance.data has the shape ``{days: {"0": {"ghi": [96], ...},
 #  "+1": ..., "+2": ...}, ...}``.  Day offsets are relative to today
 #  (LOCAL date), not to the origin — when the origin is "tomorrow at
-#  00:00" we read day "+1" first, etc.
+#  00:00" we read day "+1" first, etc.  Slots Open-Meteo did not cover
+#  arrive as null in the file; isolated nulls between two real readings
+#  are repaired here so a single dropped sample does not punch a hole in
+#  the solar driver.
 def _build_ghi_track(irr,
                      origin: dt.datetime,
                      horizon: int) -> list[Optional[float]]:
@@ -455,28 +501,169 @@ def _build_ghi_track(irr,
                         continue
                 slot = ts.hour * SLOTS_PER_HOUR + ts.minute // 15
                 v = vec[slot]
-                if isinstance(v, (int, float)):
+                if isinstance(v, (int, float)) and v >= 0.0:
                         out[i] = float(v)
+        # Repair isolated dropped samples (a couple of slots at most).
+        return _interpolate_interior_gaps(out, max_gap=8)
+
+
+## @brief Build a per-quarter-hour climatological solar profile (GW)
+#  from whatever ENTSO-E future_solar.data we have.
+#
+#  This is the last-resort fallback: when irradiance.data is missing we
+#  cannot project the post-24h tail with weather data, but solar is
+#  strongly periodic, so the *shape* of the first 24h is itself a decent
+#  predictor of the following days.  We collapse the ENTSO-E track onto
+#  a single 96-slot day by averaging same-slot values, then repeat that
+#  day across the horizon.  Returns None everywhere if there is no
+#  ENTSO-E data at all.
+def _solar_climatology(entsoe_track: list[Optional[float]],
+                       origin: dt.datetime,
+                       horizon: int) -> list[Optional[float]]:
+        by_slot: list[list[float]] = [[] for _ in range(SLOTS_PER_DAY)]
+        for i, v in enumerate(entsoe_track):
+                if v is None:
+                        continue
+                ts = origin + dt.timedelta(minutes=15 * i)
+                slot = ts.hour * SLOTS_PER_HOUR + ts.minute // 15
+                by_slot[slot].append(v)
+        if not any(by_slot):
+                return [None] * horizon
+        # Empty slots (rare) inherit the daily mean of populated slots.
+        populated = [v for b in by_slot for v in b]
+        day_mean = sum(populated) / len(populated)
+        profile = [sum(b) / len(b) if b else day_mean for b in by_slot]
+        out: list[Optional[float]] = []
+        for i in range(horizon):
+                ts = origin + dt.timedelta(minutes=15 * i)
+                slot = ts.hour * SLOTS_PER_HOUR + ts.minute // 15
+                out.append(profile[slot])
         return out
 
 
-## @brief Build the CO2 driver track (EUR/t equivalent).
+## @brief Build the solar driver track (GW) for the entire horizon.
 #
-#  IMPORTANT — units.  beta_co2 (in DEFAULT_PARAMS) is in EUR/MWh per
-#  EUR/t of EU-ETS price, while co2.data publishes carbon INTENSITY in
-#  gCO2eq/kWh (instantaneous grid-mix), not an emissions price.  The
-#  two are not interchangeable.  We therefore translate the latest grid
-#  intensity into a "deviation-equivalent" signal: when the grid mix is
-#  dirtier than its baseline, gas-fired generation is dispatched more
-#  aggressively, which pushes price up.  Concretely we propagate the
-#  fractional deviation of carbon_intensity from a reference 200
-#  gCO2/kWh, mapped onto the X_bar / EUR-t scale via co2_bar.  The map
-#  is deliberately simple and additive — it is just enough to give the
-#  forecast a tiny CO2-aware tilt without claiming spurious accuracy.
+#  Inputs and the role each one plays:
+#    * future_solar.data — ENTSO-E next-~24h hourly forecast (MW).  This
+#      is the LEVEL ANCHOR: it is the only source carrying installed-
+#      capacity context, so wherever it exists we use it verbatim.
+#    * irradiance.data   — Open-Meteo per-day 15-min GHI (W/m^2).  Used
+#      to PROJECT generation into the post-24h tail that ENTSO-E does
+#      not cover.
 #
-#  Electricity Maps only provides the latest reading, so we hold it
-#  constant over the full horizon (persistence).  When co2.data is
-#  missing we return all None (zero contribution).
+#  Robustness improvements over a naive (G2/G1)*S1 ratio:
+#    1. Dawn/dusk are non-linear.  Instead of one ratio applied to raw
+#       GHI, the projected generation is ``weight(G) * k * G`` where
+#       ``weight`` is the smoothstep daylight ramp (_daylight_weight).
+#       This stops the model from inventing generation at first light.
+#    2. The ratio ``k`` is fitted only on BRIGHT, daylight-weighted
+#       slots where BOTH sources agree there is real sun, so a noisy
+#       dawn slot cannot skew it.  ``k`` is the median => one cloudy or
+#       one outlier slot does not move it.
+#    3. Isolated GHI dropouts (clouds make Open-Meteo skip a sample, or
+#       a minutely_15 slot is simply missing) are linearly interpolated
+#       by _build_ghi_track before they ever reach this function — a
+#       one-slot hole no longer reads as "no sun".
+#    4. Layered fallback for every slot, in priority order:
+#         a) ENTSO-E forecast verbatim (the level anchor);
+#         b) GHI-scaled projection for slots irradiance.data covers;
+#         c) ENTSO-E daily-shape CLIMATOLOGY for whatever is still
+#            uncovered — typically D+3, which Open-Meteo's 3-day
+#            forecast does not reach.
+#       Only slots that NONE of (a)(b)(c) can fill stay None, and the
+#       ARX then treats them as "driver at reference" (zero
+#       contribution) — never a crash, never a fabricated number.
+def _build_solar_track(config: dict,
+                       origin: dt.datetime,
+                       horizon: int) -> list[Optional[float]]:
+        out_dir = resolve_output_dir(config)
+        entsoe = _read_json(out_dir / config["forecast"]["solar_file"])
+        # The pure ENTSO-E expansion — kept separate so the climatology
+        # is built ONLY from genuine forecast data, never from values we
+        # ourselves projected from GHI.
+        entsoe_track = _expand_hourly_mw_to_slots(
+                entsoe if isinstance(entsoe, list) else [], origin, horizon)
+        track = list(entsoe_track)
+
+        irr = _read_json(out_dir / config["forecast"]["irradiance_file"])
+        ghi_track = _build_ghi_track(irr, origin, horizon)
+        have_ghi = any(g is not None for g in ghi_track)
+
+        # (b) GHI-scaled projection for the slots irradiance.data covers.
+        if have_ghi:
+                # Fit k on BRIGHT overlap slots only.  At a bright slot
+                # weight ~ 1, so k ~ generation / GHI is the true
+                # high-light conversion ratio, uncontaminated by the
+                # non-linear dawn regime.
+                ratios = []
+                for i in range(horizon):
+                        g = ghi_track[i]
+                        s = track[i]
+                        if (s is not None and g is not None
+                                        and g >= GHI_BRIGHT and s > 0.0):
+                                ratios.append(s / g)
+                if ratios:
+                        ratios.sort()
+                        k = ratios[len(ratios) // 2]    # median
+                        for i in range(horizon):
+                                if (track[i] is None
+                                                and ghi_track[i] is not None):
+                                        g = ghi_track[i]
+                                        gen = _daylight_weight(g) * k * g
+                                        track[i] = max(0.0, gen)
+                # If there was no bright overlap to fit k, GHI cannot be
+                # used for projection — climatology below still applies.
+
+        # (c) ENTSO-E daily-shape climatology for whatever is STILL
+        # uncovered (typically D+3, beyond Open-Meteo's 3-day reach, or
+        # the whole tail when irradiance.data is missing entirely).
+        if any(v is None for v in track):
+                clim = _solar_climatology(entsoe_track, origin, horizon)
+                for i in range(horizon):
+                        if track[i] is None and clim[i] is not None:
+                                track[i] = max(0.0, clim[i])
+        return track
+
+
+## @brief Map a carbon-intensity reading (gCO2eq/kWh) to a bounded,
+#  centred price tilt in (-1, +1).
+#
+#  Why a tilt and not a linear deviation?  carbon_intensity is a proxy
+#  for "is a gas plant setting the marginal price right now?".  The link
+#  to price is monotone but SATURATING:
+#    * CI well above co2_bar -> CCGT almost certainly on the margin ->
+#      strong positive tilt, but it cannot grow without bound (once gas
+#      is marginal, a dirtier mix barely moves the clearing price).
+#    * CI near co2_bar       -> ambiguous merit order -> tilt ~ 0.
+#    * CI well below co2_bar -> renewables/hydro on the margin -> mild
+#      negative tilt.
+#  A plain linear beta*(CI - co2_bar) would have none of this shape: it
+#  would keep rising for ever and treat a clean grid as symmetrically as
+#  a dirty one.  We instead pass the centred, scaled deviation through a
+#  rational sigmoid x / sqrt(1 + x^2) — bounded in (-1, 1), zero at the
+#  reference, and pure-stdlib.  co2_span sets how fast it saturates.
+def _co2_tilt(ci: float, co2_bar: float, co2_span: float) -> float:
+        x = (ci - co2_bar) / max(1e-6, co2_span)
+        return x / math.sqrt(1.0 + x * x)
+
+
+## @brief Build the CO2 driver track for the horizon.
+#
+#  The driver is fed grid carbon intensity (gCO2eq/kWh) from co2.data
+#  and emits, per slot, the centred non-linear tilt produced by
+#  _co2_tilt.  The ARX multiplies that tilt by beta_co2, so a dirty grid
+#  raises the forecast by up to ~beta_co2 EUR/MWh and a clean grid lowers
+#  it by the same bound.
+#
+#  co2.data (Electricity Maps) is a SNAPSHOT — one latest reading, no
+#  forward trajectory — so the tilt is held constant over the whole
+#  horizon (persistence).  This is the honest thing to do: we have no
+#  basis for a CI trajectory, and a constant CCGT-on-margin tilt is a
+#  reasonable 72h prior.
+#
+#  Returns all None when co2.data is missing/malformed (zero
+#  contribution, graceful degradation — the forecast never crashes on a
+#  missing optional driver).
 def _build_co2_track(config: dict, horizon: int) -> list[Optional[float]]:
         path = (resolve_output_dir(config)
                 / config["forecast"]["co2_file"])
@@ -495,19 +682,25 @@ def _build_co2_track(config: dict, horizon: int) -> list[Optional[float]]:
         if not isinstance(entry, dict):
                 return [None] * horizon
         ci = entry.get("carbon_intensity")
-        if not isinstance(ci, (int, float)):
+        if not isinstance(ci, (int, float)) or ci < 0:
                 return [None] * horizon
-        # Translate to EUR/t-equivalent on the X_bar scale.  Reference
-        # intensity 200 gCO2/kWh ~ Iberian grid annual average.
-        baseline_ci = 200.0
         co2_bar = float(DEFAULT_PARAMS["co2_bar"])
-        signal = co2_bar * (float(ci) / baseline_ci)
-        return [signal] * horizon
+        co2_span = float(DEFAULT_PARAMS["co2_span"])
+        tilt = _co2_tilt(float(ci), co2_bar, co2_span)
+        # Persistence: the same snapshot tilt for every slot.
+        return [tilt] * horizon
 
 
 ## @brief Assemble per-slot exog dicts from the per-driver tracks.
-#  load / gas always None today: we have no upstream source yet, but
-#  the model is wired to consume them as soon as one appears.
+#
+#  load / gas are always None today:
+#    * load — no Iberian demand-forecast file is published yet.
+#    * gas  — no TTF day-ahead price file is published yet.
+#  The model is wired to consume them the moment a feed appears.
+#
+#  co2 IS populated — from co2.data — but note its value is the
+#  carbon-intensity TILT in (-1, 1), not a physical level: see
+#  _co2_tilt and the centred-driver branch of _exog_contribution.
 def build_exog_records(config: dict,
                        origin: dt.datetime,
                        horizon: int) -> list[dict]:
@@ -531,22 +724,35 @@ def build_exog_records(config: dict,
 #  A None or non-numeric input contributes 0 — this is what makes the
 #  forecast run end-to-end even when upstream sources are partially
 #  missing.
+#
+#  Two kinds of driver:
+#    * deviation drivers (wind/solar/load/gas): the track carries a
+#      physical level and the contribution is beta * (X - X_bar).
+#    * centred driver (co2): the track ALREADY carries a centred,
+#      bounded signal — the carbon-intensity tilt from _co2_tilt, in
+#      (-1, +1) — so the contribution is simply beta * tilt, with no
+#      reference subtracted (the centring lives inside _co2_tilt).
 def _exog_contribution(exog_row: dict, p: dict) -> tuple[float, dict]:
         breakdown: dict = {}
         total = 0.0
+        # (driver_key, beta_key, bar_key_or_None)
+        # bar_key None  -> centred driver: contribution = beta * value.
         spec = (
                 ("wind",  "beta_wind",  "wind_bar"),
                 ("solar", "beta_solar", "solar_bar"),
                 ("load",  "beta_load",  "load_bar"),
                 ("gas",   "beta_gas",   "gas_bar"),
-                ("co2",   "beta_co2",   "co2_bar"),
+                ("co2",   "beta_co2",   None),
         )
         for key, beta_key, bar_key in spec:
                 x = exog_row.get(key) if exog_row else None
                 if not isinstance(x, (int, float)):
                         breakdown[key] = 0.0
                         continue
-                contrib = p[beta_key] * (float(x) - p[bar_key])
+                if bar_key is None:
+                        contrib = p[beta_key] * float(x)
+                else:
+                        contrib = p[beta_key] * (float(x) - p[bar_key])
                 breakdown[key] = contrib
                 total += contrib
         return total, breakdown
