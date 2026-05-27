@@ -372,7 +372,13 @@ def compute(request):
                 "barchart12": chart(idx, price, colors, 12),
                 "barchart6": chart(idx, price, colors, 6),
                 "weather":{"curr":weather_data["air_temperature"][idx], "H":max(weather_data["air_temperature"]), "L":min(weather_data["air_temperature"]), "icon":weather_icon(weather_data["weather_code"][idx],weather_data["sunset"],now)},
-                "co2":{"index":CO2,"icon":CO2_icon(CO2)}
+                "co2":{"index":CO2,"icon":CO2_icon(CO2)},
+                "pv_prod_72":pv_output[0:3*96],
+                "pv_prod_48":pv_output[0:2*96],
+                "pv_prod_24":pv_output[0:96],
+                "pv_prod_18":pv_output[0:72],
+                "pv_prod_12":pv_output[0:48],
+                "pv_prod_6":pv_output[0:24],
         }
 
 # =====================================================
