@@ -1,0 +1,12 @@
+[Unit]
+Description=Calculation module
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/bin/bash %h/.pricewiz/bin/systemd-mod/init_calc.sh
+Restart=on-failure
+RestartSec=1s
+
+[Install]
+WantedBy=default.target

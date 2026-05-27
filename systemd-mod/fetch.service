@@ -1,0 +1,6 @@
+[Unit]
+Description=Data fetch module
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/.pricewiz/bin/systemd-mod/init_fetch.sh

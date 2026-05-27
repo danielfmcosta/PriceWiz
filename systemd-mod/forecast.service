@@ -1,0 +1,6 @@
+[Unit]
+Description=Data forecast module
+-
+[Service]
+Type=oneshot
+ExecStart=/bin/bash %h/.pricewiz/bin/systemd-mod/init_forecast.sh
