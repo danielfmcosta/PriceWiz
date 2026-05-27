@@ -95,13 +95,8 @@ class WifiConnectWindow(QWidget):
                         self._handle_connect
                 )
 
-                self.ssid_input.selectionChanged.connect(
-                        self._open_keyboard
-                )
-
-                self.password_input.selectionChanged.connect(
-                        self._open_keyboard
-                )
+                self.ssid_input.installEventFilter(self)
+                self.password_input.installEventFilter(self)
 
         def _build_top_bar(self) -> QHBoxLayout:
                 self.top_bar_widget = TopBar(
@@ -143,7 +138,17 @@ class WifiConnectWindow(QWidget):
                         }
                         """
                 )
+                
+        def eventFilter(self, obj, event) -> bool:
+                if obj in (
+                        self.ssid_input,
+                        self.password_input,
+                ):
+                        if event.type() == event.Type.FocusIn:
+                                self._open_keyboard()
 
+                return super().eventFilter(obj, event)
+        
         def _open_keyboard(self) -> None:
                 self.system_actions.open_keyboard()
 
