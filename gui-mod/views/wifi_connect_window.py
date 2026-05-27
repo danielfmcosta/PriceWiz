@@ -138,7 +138,7 @@ class WifiConnectWindow(QWidget):
                         }
                         """
                 )
-                
+
         def eventFilter(self, obj, event) -> bool:
                 if obj in (
                         self.ssid_input,
@@ -172,15 +172,21 @@ class WifiConnectWindow(QWidget):
                 self.status_label.setText(message)
         
         def mousePressEvent(self, event) -> None:
-                focused_widget = self.focusWidget()
+                clicked_widget = self.childAt(event.position().toPoint())
 
-                if focused_widget in (
+                if clicked_widget not in (
                         self.ssid_input,
                         self.password_input,
                 ):
-                        focused_widget.clearFocus()
+                        focused_widget = self.focusWidget()
 
-                self.system_actions.close_keyboard()
+                        if focused_widget in (
+                                self.ssid_input,
+                                self.password_input,
+                        ):
+                                focused_widget.clearFocus()
+
+                        self.system_actions.close_keyboard()
 
                 super().mousePressEvent(event)
 
