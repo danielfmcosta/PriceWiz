@@ -41,13 +41,15 @@ those run with dependencies alone.
 - **OS:** Raspberry Pi OS (Bookworm or Bullseye), Debian-based, headless fine.
 - **Network:** internet access (OMIE, Open-Meteo, ENTSO-E, Electricity Maps,
   and the Zippopotam geocoder are all reached over HTTPS).
-- You can SSH in. Below uses `pi@raspberrypi.local` as a placeholder.
+- You access the Pi via **RealVNC** (no SSH). Run every command below in a
+  terminal **on the Pi itself** — open one from the VNC desktop
+  (Menu → Accessories → Terminal).
 
 ---
 
 ## 2. Prepare the Pi — runtime, dependencies, clock (one-time)
 
-SSH in, then install Python and the three third-party packages. Prefer the
+In a terminal on the Pi, install Python and the three third-party packages. Prefer the
 distro packages — they are pre-built ARM binaries, so you avoid a multi-minute
 source compile of pandas/numpy on the Pi 3:
 
@@ -83,21 +85,21 @@ python3 -c "import requests, pandas, openpyxl; print('deps OK')"
 ## 3. Copy the module and its config input to the Pi
 
 The systemd units expect the script at **`~/pricewiz/`** (lowercase, no
-`datafetch-mod`). From your workstation, inside `PriceWiz/`:
+`datafetch-mod`). In a terminal **on the Pi** (opened from the VNC desktop),
+clone the repo directly — no workstation involved:
 
 ```bash
-# Option A — git clone (recommended; keeps history)
-ssh pi@raspberrypi.local 'git clone <repo-url> ~/PriceWiz'
+git clone <repo-url> ~/PriceWiz
 # the module then lives at ~/PriceWiz/datafetch-mod
-
-# Option B — copy just this module
-scp -r datafetch-mod pi@raspberrypi.local:~/PriceWiz-datafetch
 ```
 
-Stage the runtime files into `~/pricewiz/`:
+> No git remote reachable from the Pi? Copy the `datafetch-mod` folder across
+> with **RealVNC Viewer's file transfer** (the file-transfer button on the VNC
+> toolbar at the top of the window), or sneakernet it on a USB stick.
+
+Then stage the runtime files into `~/pricewiz/`:
 
 ```bash
-ssh pi@raspberrypi.local
 mkdir -p ~/pricewiz
 cp ~/PriceWiz/datafetch-mod/pricewiz_fetch.py \
    ~/PriceWiz/datafetch-mod/config.json \
@@ -118,14 +120,30 @@ directory**, which is why the workbook must sit next to `pricewiz_fetch.py` in
 
 ## 4. Install the API keys (by hand — they are git-ignored)
 
-`api_keys.env` is `.gitignore`d so secrets never reach the repo. That means it
-will **not** arrive via `git clone`; copy it from your workstation directly:
+`api_keys.env` is `.gitignore`d so secrets never reach the repo — it will
+**not** arrive via `git clone`. Since it is just two lines, the simplest path
+is to create it directly on the Pi with a text editor:
 
 ```bash
-# from your workstation, inside PriceWiz/datafetch-mod
-scp api_keys.env pi@raspberrypi.local:~/pricewiz/
-ssh pi@raspberrypi.local 'chmod 600 ~/pricewiz/api_keys.env'
+nano ~/pricewiz/api_keys.env
 ```
+
+Paste these two lines, substituting your real tokens:
+
+```bash
+export ENTSOE_API_KEY="your-entsoe-token"
+export ELECTRICITYMAPS_API_KEY="your-electricitymaps-token"
+```
+
+Save (Ctrl-O, Enter) and exit (Ctrl-X), then lock down the permissions so only
+your user can read the tokens:
+
+```bash
+chmod 600 ~/pricewiz/api_keys.env
+```
+
+> Prefer not to retype the tokens? Copy your existing `api_keys.env` across
+> with RealVNC Viewer's file-transfer button instead.
 
 It defines the two tokens the fetcher reads from the environment:
 
