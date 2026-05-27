@@ -1,3 +1,4 @@
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
         QMainWindow,
         QWidget,
@@ -26,6 +27,10 @@ class MainWindow(QMainWindow):
                 self.setStyleSheet("background-color: black;")
                 self.setWindowTitle(APP_NAME)
 
+                self.setWindowFlags(
+                        Qt.FramelessWindowHint
+                )
+                
                 self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
                 self.setMinimumSize(WINDOW_WIDTH, WINDOW_HEIGHT)
 

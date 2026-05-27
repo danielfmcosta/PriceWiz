@@ -150,6 +150,7 @@ class WifiConnectWindow(QWidget):
                 return super().eventFilter(obj, event)
         
         def _open_keyboard(self) -> None:
+                print("OPEN KEYBOARD CALLED")
                 self.system_actions.open_keyboard()
 
         def _handle_connect(self) -> None:
