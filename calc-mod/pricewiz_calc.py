@@ -383,7 +383,8 @@ def compute(request):
                 "current_omie_price": f"{price[idx]:.3f}",
                 "current_erse_color": colors[idx],
                 "upcoming_sub_label": (
-                        "Next price increase at " + nxt_time if nxt_type == "increase"
+                        "" if t == "DINAMICO"
+                        else "Next price increase at " + nxt_time if nxt_type == "increase"
                         else "Next price drop at " + nxt_time if nxt_type == "decrease"
                         else "No price move"
                 ),
