@@ -14,7 +14,13 @@ RULES = {
         "CICLO-SEMANAL TRI": {"V": "TRI-VALLEY", "C": "TRI-SHOULDER", "P": "TRI-PEAK"},
         "SIMPLE": {"S": "SIMPLE"}
 }
-
+DPD = { # Dinamic Price Deviation
+        "GL": 1.10, #Grid Losses
+        "AF": 1.03, #Adequacy Factor
+        "CM": 0.005, #Comercializing tariff
+        "TAR": 0.06, #Tarifa de Acesso à Rede
+        "IVA": 0.06,
+}
 # =====================================================
 # LOAD
 # =====================================================
@@ -37,7 +43,13 @@ def season(date):
         return "SUMMER" if 4 <= date.month <= 9 else "WINTER"
 
 def day_type(date):
-        return "WEEKDAY" if date.weekday() < 5 else "SATURDAY" if date.weekday == 5 else "SUNDAY"
+    wd = date.weekday()
+    if wd < 5:
+        return "WEEKDAY"
+    elif wd == 5:
+        return "SATURDAY"
+    else:
+        return "SUNDAY"
 
 def time_index():
         n = datetime.datetime.now()
@@ -68,7 +80,7 @@ def color_dynamic(x, mn, mx):
 
 def minmax(price):
         mn, mx = 1e9, -1e9
-        for i in range(1,len(price)):
+        for i in range(len(price)):
                 mn = min(mn, price[i])
                 mx = max(mx, price[i])
         return mn, mx
@@ -94,8 +106,8 @@ def chart(i, arr, c, h):
         return out
 
 def merge_data(omie,forecast):
-        inc=omie.get("+1")
-        comp = forecast.get("+1")
+        inc=omie.get("+1") or [0] * 96
+        comp = forecast.get("+1") or [0] * 96
         for i in range(1,96):
                 if inc[i] == 0:
                         inc[i] = comp[i]
@@ -138,12 +150,12 @@ def weather_icon(condition, day, now):
         )   
 
 def CO2_icon(CO2):
-        int = CO2.get("zones",{}).get("PT",{}).get("carbon_intensity",{})
-        if int < 150:
+        intensity = CO2.get("zones",{}).get("PT",{}).get("carbon_intensity",{})
+        if intensity < 150:
                 return os.path.join(
                         ASSETS_PATH,
                         "leaf.png")
-        if int < 300:
+        if intensity < 300:
                 return os.path.join(
                         ASSETS_PATH,
                         "mixed.png")
@@ -180,14 +192,11 @@ def weather_get(weather,now):
 def compute_pv_series(weather_data, pv_power_w):
 
         pv_output = []
-
         for day in ["0", "+1", "+2"]:
-
                 ghi = weather_data["days"][day]["ghi"]
                 temp = weather_data["days"][day]["air_temp"]
 
                 pv_series = []
-
                 for g, t in zip(ghi, temp):
                         # Irradiance contribution (0–1 scale)
                         irradiance_factor = g / 1000.0
@@ -208,68 +217,60 @@ def compute_pv_series(weather_data, pv_power_w):
                         pv_series.append(pv_power)
 
                 pv_output = pv_output + pv_series
-
         return pv_output
                         
                         
-def profile_get(profile):
-        now = datetime.datetime.now()
-        prof = { # 1 = 6 (for easier time crunching, divided 22-5 into 0-5 and 22-24)
-                0:{
-                        1: [0]*20,
-                        2: [0]*16,
-                        3: [0]*16,
-                        4: [0]*20,
-                        5: [0]*16,
-                        6: [0]*8
-                },
-                1:{
-                        
-                        1: [0]*20,
-                        2: [0]*16,
-                        3: [0]*16,
-                        4: [0]*20,
-                        5: [0]*16,
-                        6: [0]*8
-                },
-                2: {
-                        
-                        1: [0]*20,
-                        2: [0]*16,
-                        3: [0]*16,
-                        4: [0]*20,
-                        5: [0]*16,
-                        6: [0]*8
-                },
-                3: {
-                        
-                        1: [0]*20,
-                        2: [0]*16,
-                        3: [0]*16,
-                        4: [0]*20,
-                        5: [0]*16,
-                        6: [0]*8
-                },
-                4: {
-                        
-                        1: [0]*20,
-                        2: [0]*16,
-                        3: [0]*16,
-                        4: [0]*20,
-                        5: [0]*16,
-                        6: [0]*8
-                }
-        }
-        for off in range(0,4):
-                prof_day = profile.get((now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),{})
-                prof[off][1] = prof_day[:20]
-                prof[off][2] = prof_day[20:36]
-                prof[off][3] = prof_day[36:52]
-                prof[off][4] = prof_day[52:72]
-                prof[off][5] = prof_day[72:88]
-                prof[off][6] = prof_day[88:96]
-                
-        return prof
+def profile_get(profile, contracted, people_cycle):
+
+    now = datetime.datetime.now()
+
+    # parâmetros fixos do modelo
+    a = 0.3
+    alpha = 0.8
+    b = 1 - a
+
+    def load_factor(n):
+        return a + b * (n **alpha)
+
+    prof = {
+        off: {
+            1: [0]*20,
+            2: [0]*16,
+            3: [0]*16,
+            4: [0]*20,
+            5: [0]*16,
+            6: [0]*8
+        } for off in range(5)
+    }
+
+    factor = 850 * contracted
+
+    slices = [
+        (1, 0, 20),
+        (2, 20, 36),
+        (3, 36, 52),
+        (4, 52, 72),
+        (5, 72, 88),
+        (6, 88, 96)
+    ]
+
+    for off in range(5):
+
+        prof_day = profile.get(
+            (now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),
+            [0]*96
+        )
+
+        n_people = people_cycle.get(off + 1, 0)
+        scale = load_factor(n_people)
+
+        for idx, start, end in slices:
+            prof[off][idx] = [
+                v * factor * scale
+                for v in prof_day[start:end]
+            ]
+
+    return prof
 # =====================================================
 # COMPUTE
 # =====================================================
@@ -281,8 +282,27 @@ def compute(request):
 
 
         weather_data = weather_get(weather,now)
-        profile_data = profile_get(profile)
-        # Depois de obteres os numeros de consumidores, fazer uma curva do estilo Curva_corrigida[idx]=curva[idx]*(a+bn^0.8)
+        
+        people_cycle = {
+                1: 0,  # 00:00–06:00 (everyone sleeping, low variation impact)
+                2: 2,  # 06:00–10:00 (morning routines)
+                3: 1,  # 10:00–16:00 (house partially empty)
+                4: 3,  # 16:00–22:00 (peak occupancy)
+                5: 1   # 22:00–24:00 (wind-down period)
+        }
+        
+        contracted = request.get("contracted_power")
+        contracted = float(contracted.strip().split(" ")[0])
+        
+        profile_data = profile_get(profile,contracted,people_cycle)
+        def flatten_day(prof_day):
+                return [v for i in range(1, 7) for v in prof_day[i]]
+
+        full_profile = []
+        for d in range(len(profile_data)):
+                full_profile.extend(flatten_day(profile_data[d]))
+                
+        
         intensity = co2.get("zones",{}).get("PT",{}).get("carbon_intensity",100)
 
         tariff_type = request.get("tariff_type")
@@ -327,6 +347,8 @@ def compute(request):
 
         else:
                 price = merge_data(omie,forecast.get("day_vectors",{}))
+                for i,p in enumerate(price):
+                        price[i] = (p*DPD["GL"]*DPD["AF"] + DPD["CM"] + DPD["TAR"]) * (1+ DPD["IVA"])
         # ==========================================
         # COLORS
         # ==========================================
@@ -380,6 +402,12 @@ def compute(request):
                 "pv_prod_18":pv_output[0:72],
                 "pv_prod_12":pv_output[0:48],
                 "pv_prod_6":pv_output[0:24],
+                "consumption_72": full_profile[0:3*96],
+                "consumption_48": full_profile[0:2*96],
+                "consumption_24": full_profile[0:96],
+                "consumption_18": full_profile[0:72],
+                "consumption_12": full_profile[0:48],
+                "consumption_6":  full_profile[0:24],
         }
 # =====================================================
 # SOCKET
