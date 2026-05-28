@@ -155,6 +155,18 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "barchart6": ...,
   "weather":{"curr":"10.0", "H":"12.0", "L":"9.0", "icon":"./pricewiz/icons/sunny.jpg"},
   "co2":{"index":"0.92", "icon":"./pricewiz/icons/leaf.jpg"},
+  "pv_prod_72": ...,
+  "pv_prod_48": ...,
+  "pv_prod_24": ...,
+  "pv_prod_18": ...,
+  "pv_prod_12": ...,
+  "pv_prod_6": ...,
+  "consumption_72": ...,
+  "consumption_48": ...,
+  "consumption_24": ...,
+  "consumption_18": ...,
+  "consumption_12": ...,
+  "consumption_6": ...,
 }
 ```
 
@@ -178,6 +190,7 @@ Each request must include the following fields:
   "sellPVrate": "0.1561",
   "tariff_type": "dynamic",
   "tariff_period": "tri-hourly",
+  "contracted_power": "6.9 kVA",
   "local": "4250-320",
   "pv": "400"
 }
