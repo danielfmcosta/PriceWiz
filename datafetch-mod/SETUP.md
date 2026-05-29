@@ -162,18 +162,33 @@ The file uses `export VAR=...` lines so you can `source` it for manual runs
 
 ## 5. Set the location
 
-The weather and ENTSO-E fetchers need a Portuguese postal code:
+The weather and ENTSO-E fetchers need a Portuguese postal code. It is resolved
+from two sources, **in this priority order**:
 
-```bash
-mkdir -p ~/.pricewiz
-echo "4250-320" > ~/.pricewiz/postalcode.data
-```
+1. `~/.pricewiz/postalcode.data` — plain text (`4250-320`) or JSON.
+2. The GUI's energy-profile file, via `config.json` →
+   `postalcode.fallback_energy_profile`. It is set to
+   `~/Desktop/Pricewiz/gui-mod/data/user_energy_profile.json` (the `~` is
+   expanded, so on the Pi this is `/home/pi/Desktop/Pricewiz/gui-mod/...`).
+   The GUI writes this file's `"local"` field when the user submits their
+   profile. **Adjust that config value if your gui-mod lives elsewhere** — the
+   path is case-sensitive.
 
-(If the GUI module is also deployed, the fetcher falls back to
-`../gui-mod/data/user_energy_profile.json`. For a stand-alone data-fetch Pi,
-the `postalcode.data` file above is the simplest path.) A missing/malformed
-postal code aborts only the weather + ENTSO-E writers; OMIE/ERSE/company are
-unaffected.
+Because `postalcode.data` is checked **first**, a non-empty value there
+**overrides** the GUI. So:
+
+- **To let the GUI/user own the location** (recommended for production): leave
+  `postalcode.data` empty or absent and wait for the first profile submission.
+  Weather and generation data stay empty until then; ERSE/company/profile/OMIE
+  /CO2 are unaffected.
+- **To pin a location now** (e.g. DUT bring-up): write one explicitly —
+  ```bash
+  mkdir -p ~/.pricewiz
+  echo "4250-320" > ~/.pricewiz/postalcode.data
+  ```
+  Clear it later (`> ~/.pricewiz/postalcode.data`) to hand control back to the GUI.
+
+A missing/malformed postal code aborts only the weather + ENTSO-E writers.
 
 ---
 

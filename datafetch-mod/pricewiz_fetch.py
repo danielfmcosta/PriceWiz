@@ -496,9 +496,12 @@ def _read_postal_code(config: dict) -> str:
         candidates: list[Path] = [primary]
         fallback = config["postalcode"].get("fallback_energy_profile")
         if fallback:
-                p = Path(fallback)
+                # expanduser() first so a "~/..." fallback resolves to an
+                # absolute home path; a leading "~" is not is_absolute(), so
+                # without this it would be wrongly joined to the script dir.
+                p = Path(fallback).expanduser()
                 if not p.is_absolute():
-                        p = (Path(__file__).resolve().parent / fallback).resolve()
+                        p = (Path(__file__).resolve().parent / p).resolve()
                 candidates.append(p)
         last_error: Optional[str] = None
         for path in candidates:
