@@ -19,7 +19,6 @@ DPD = { # Dinamic Price Deviation
         "AF": 1.03, #Adequacy Factor
         "CM": 0.005, #Comercializing tariff
         "TAR": 0.06, #Tarifa de Acesso à Rede
-        "IVA": 0.06,
 }
 # =====================================================
 # LOAD
@@ -222,60 +221,66 @@ def compute_pv_series(weather_data, pv_power_w):
                         
 def profile_get(profile, contracted, people_cycle):
 
-    now = datetime.datetime.now()
+        import datetime
 
-    # parâmetros fixos do modelo
-    a = 0.3
-    alpha = 0.8
-    b = 1 - a
+        now = datetime.datetime.now()
 
-    def load_factor(n):
-        return a + b * (n **alpha)
+        # parâmetros fixos do modelo
+        a = 0.3
+        alpha = 0.8
+        b = 1 - a
 
-    prof = {
-        off: {
-            1: [0]*20,
-            2: [0]*16,
-            3: [0]*16,
-            4: [0]*20,
-            5: [0]*16,
-            6: [0]*8
-        } for off in range(5)
-    }
+        def load_factor(n):
+                return a + b * (n ** alpha)
 
-    factor = 850 * contracted
+        factor = 850 * contracted
 
-    slices = [
-        (1, 0, 20),
-        (2, 20, 36),
-        (3, 36, 52),
-        (4, 52, 72),
-        (5, 72, 88),
-        (6, 88, 96)
-    ]
+        slices = [
+                (1, 0, 20),
+                (2, 20, 36),
+                (3, 36, 52),
+                (4, 52, 72),
+                (5, 72, 88),
+                (6, 88, 96)
+        ]
 
-    for off in range(5):
+        # completely flat array
+        prof = []
 
-        prof_day = profile.get(
-            (now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),
-            [0]*96
-        )
+        total_energy = 0
 
-        n_people = people_cycle.get(off + 1, 0)
-        scale = load_factor(n_people)
+        for off in range(5):
 
-        for idx, start, end in slices:
-            prof[off][idx] = [
-                v * factor * scale
-                for v in prof_day[start:end]
-            ]
+                prof_day = profile.get(
+                (now + datetime.timedelta(days=off)).strftime("%d/%m/%Y"),
+                [0] * 96
+                )
 
-    return prof
+                for idx, start, end in slices:
+
+                        # cycle 6 repeats cycle 1
+                        cycle_key = 1 if idx == 6 else idx
+
+                        n_people = people_cycle.get(cycle_key, 0)
+                        scale = load_factor(n_people)
+
+                        cycle_values = [
+                                v * factor * scale
+                                for v in prof_day[start:end]
+                        ]
+
+                        prof.extend(cycle_values)
+
+                        total_energy += sum(cycle_values)
+
+        iva = 0.06 if total_energy < 400000 else 0.23
+
+        return prof, iva
 # =====================================================
 # COMPUTE
 # =====================================================
 def compute(request):
-        erse, omie, forecast, weather, profile,co2 = load_data()
+        erse, omie, forecast, weather, profile, co2 = load_data()
         idx = min(191, max(0, time_index()))
         
         now = datetime.datetime.now()
@@ -284,24 +289,18 @@ def compute(request):
         weather_data = weather_get(weather,now)
         
         people_cycle = {
-                1: 0,  # 00:00–06:00 (everyone sleeping, low variation impact)
-                2: 2,  # 06:00–10:00 (morning routines)
-                3: 1,  # 10:00–16:00 (house partially empty)
-                4: 3,  # 16:00–22:00 (peak occupancy)
-                5: 1   # 22:00–24:00 (wind-down period)
+                1: 0,  # 22:00–05:00 (everyone sleeping, low variation impact)
+                2: 2,  # 05:00–09:00 (morning routines)
+                3: 1,  # 09:00–13:00 (house partially empty)
+                4: 3,  # 13:00–18:00 (peak occupancy)
+                5: 1   # 18:00–22:00 (wind-down period)
         }
         
         contracted = request.get("contracted_power")
         contracted = float(contracted.strip().split(" ")[0])
         
-        profile_data = profile_get(profile,contracted,people_cycle)
-        def flatten_day(prof_day):
-                return [v for i in range(1, 7) for v in prof_day[i]]
-
-        full_profile = []
-        for d in range(len(profile_data)):
-                full_profile.extend(flatten_day(profile_data[d]))
-                
+        profile_data, iva = profile_get(profile, contracted, people_cycle)
+        
         
         intensity = co2.get("zones",{}).get("PT",{}).get("carbon_intensity",100)
 
@@ -348,7 +347,7 @@ def compute(request):
         else:
                 price = merge_data(omie,forecast.get("day_vectors",{}))
                 for i,p in enumerate(price):
-                        price[i] = (p*DPD["GL"]*DPD["AF"] + DPD["CM"] + DPD["TAR"]) * (1+ DPD["IVA"])
+                        price[i] = (p*DPD["GL"]*DPD["AF"] + DPD["CM"] + DPD["TAR"]) * (1+ iva)
         # ==========================================
         # COLORS
         # ==========================================
@@ -403,12 +402,12 @@ def compute(request):
                 "pv_prod_18":pv_output[0:72],
                 "pv_prod_12":pv_output[0:48],
                 "pv_prod_6":pv_output[0:24],
-                "consumption_72": full_profile[0:3*96],
-                "consumption_48": full_profile[0:2*96],
-                "consumption_24": full_profile[0:96],
-                "consumption_18": full_profile[0:72],
-                "consumption_12": full_profile[0:48],
-                "consumption_6":  full_profile[0:24],
+                "consumption_72": profile_data[0:3*96],
+                "consumption_48": profile_data[0:2*96],
+                "consumption_24": profile_data[0:96],
+                "consumption_18": profile_data[0:72],
+                "consumption_12": profile_data[0:48],
+                "consumption_6":  profile_data[0:24],
         }
 # =====================================================
 # SOCKET
