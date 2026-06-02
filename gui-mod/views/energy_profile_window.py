@@ -256,15 +256,28 @@ class EnergyProfileWindow(QWidget):
                 buttons_layout.setSpacing(18)
 
                 self.submit_button = self._create_menu_button("Save")
-                self.back_button = self._create_menu_button("Exit / Back")
+                self.back_button = self._create_menu_button("< PREV")
+                self.next_button = self._create_menu_button("NEXT >")
 
                 self.submit_button.clicked.connect(self.close_all_dropdowns)
                 self.back_button.clicked.connect(self.close_all_dropdowns)
+                self.next_button.clicked.connect(self.close_all_dropdowns)
+
+                buttons_layout.addWidget(
+                        self.back_button,
+                        alignment=Qt.AlignLeft,
+                )
 
                 buttons_layout.addStretch()
+
                 buttons_layout.addWidget(self.submit_button)
-                buttons_layout.addWidget(self.back_button)
+
                 buttons_layout.addStretch()
+
+                buttons_layout.addWidget(
+                        self.next_button,
+                        alignment=Qt.AlignRight,
+                )
 
                 main_layout.addLayout(buttons_layout)
 
@@ -778,27 +791,57 @@ class EnergyProfileWindow(QWidget):
 
         def _create_menu_button(self, text: str) -> QPushButton:
                 button = QPushButton(text)
+
                 button.setCursor(Qt.PointingHandCursor)
-                button.setFixedSize(190, 48)
-                button.setStyleSheet(
-                        """
-                        QPushButton {
-                                background-color: #cfcfcf;
-                                color: #2b2b2b;
-                                border: none;
-                                border-radius: 0px;
-                                font-size: 16px;
-                                font-weight: 500;
-                                text-align: center;
-                        }
-                        QPushButton:hover {
-                                background-color: #cfcfcf;
-                        }
-                        QPushButton:pressed {
-                                background-color: #bdbdbd;
-                        }
-                        """
+
+                is_nav_button = (
+                        text == "< PREV"
+                        or text == "NEXT >"
                 )
+
+                if is_nav_button:
+                        button.setFixedHeight(32)
+
+                        button.setStyleSheet(
+                                """
+                                QPushButton {
+                                        color: white;
+                                        background: transparent;
+                                        border: none;
+                                        font-size: 18px;
+                                        padding: 0px;
+                                }
+
+                                QPushButton:hover {
+                                        color: #dddddd;
+                                }
+                                """
+                        )
+
+                else:
+                        button.setFixedSize(190, 48)
+
+                        button.setStyleSheet(
+                                """
+                                QPushButton {
+                                        background-color: #cfcfcf;
+                                        color: #2b2b2b;
+                                        border: none;
+                                        border-radius: 0px;
+                                        font-size: 16px;
+                                        font-weight: 500;
+                                        text-align: center;
+                                }
+
+                                QPushButton:hover {
+                                        background-color: #cfcfcf;
+                                }
+
+                                QPushButton:pressed {
+                                        background-color: #bdbdbd;
+                                }
+                                """
+                        )
 
                 return button
         

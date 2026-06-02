@@ -42,6 +42,9 @@ class GUIController(QObject):
                 self.wifi_window = main_window.wifi_window
                 self.wifi_connect_window = main_window.wifi_connect_window
                 self.energy_profile_window = main_window.energy_profile_window
+                self.energy_profile_extra_window = (
+                        main_window.energy_profile_extra_window
+                )
 
                 self.current_payload: PriceWindowPayload | None = None
                 self.current_forecast_range = "24h"
@@ -113,6 +116,12 @@ class GUIController(QObject):
                 self.energy_profile_window.submit_button.clicked.connect(
                         self._handle_energy_profile_submit
                 )
+                self.energy_profile_window.next_button.clicked.connect(
+                        self._handle_energy_profile_next
+                )
+                self.energy_profile_extra_window.prev_button.clicked.connect(
+                        self._handle_energy_profile_prev
+                )
 
         def _connect_socket_signals(self) -> None:
                 self.socket_client.error_occurred.connect(
@@ -129,6 +138,10 @@ class GUIController(QObject):
                         payload = (
                                 self.energy_profile_window
                                 .get_energy_profile_payload()
+                        )
+
+                        payload.update(
+                                self.energy_profile_extra_window.get_extra_payload()
                         )
 
                         success = self._request_backend_payload(payload)
@@ -156,6 +169,10 @@ class GUIController(QObject):
                 payload = (
                         self.energy_profile_window
                         .get_energy_profile_payload()
+                )
+
+                payload.update(
+                        self.energy_profile_extra_window.get_extra_payload()
                 )
 
                 self._request_backend_payload(payload)
@@ -344,6 +361,20 @@ class GUIController(QObject):
                         self.energy_profile_window
                 )
 
+        def _handle_energy_profile_next(self) -> None:
+                print("ENERGY PROFILE NEXT clicked")
+
+                self.main_window.stack.setCurrentWidget(
+                        self.energy_profile_extra_window
+                )
+
+        def _handle_energy_profile_prev(self) -> None:
+                print("ENERGY PROFILE PREV clicked")
+
+                self.main_window.stack.setCurrentWidget(
+                        self.energy_profile_window
+                )
+
         def _save_energy_profile_to_file(self, payload: dict) -> None:
                 try:
                         self.ENERGY_PROFILE_PATH.parent.mkdir(
@@ -415,6 +446,10 @@ class GUIController(QObject):
                                 payload
                         )
 
+                        self.energy_profile_extra_window.set_injection_cost(
+                                payload.get("injection_cost", "")
+                        )
+
                         print(
                                 f"Energy profile loaded from: "
                                 f"{self.ENERGY_PROFILE_PATH}"
@@ -432,6 +467,10 @@ class GUIController(QObject):
                 payload = (
                         self.energy_profile_window
                         .get_energy_profile_payload()
+                )
+
+                payload.update(
+                        self.energy_profile_extra_window.get_extra_payload()
                 )
 
                 self._save_energy_profile_to_file(payload)

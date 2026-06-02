@@ -12,6 +12,7 @@ from views.brightness_window import BrightnessWindow
 from views.wifi_window import WifiWindow
 from views.wifi_connect_window import WifiConnectWindow
 from views.energy_profile_window import EnergyProfileWindow
+from views.energy_profile_extra_window import EnergyProfileExtraWindow
 from views.time_series_window import TimeSeriesWindow
 
 from config import APP_NAME, WINDOW_WIDTH, WINDOW_HEIGHT
@@ -58,6 +59,9 @@ class MainWindow(QMainWindow):
                 self.energy_profile_window = EnergyProfileWindow(
                         self.system_actions
                 )
+                self.energy_profile_extra_window = (
+                        EnergyProfileExtraWindow(self.system_actions)
+                )
 
                 self.stack.addWidget(self.price_window)
                 self.stack.addWidget(self.time_series_window)
@@ -66,5 +70,6 @@ class MainWindow(QMainWindow):
                 self.stack.addWidget(self.wifi_window)
                 self.stack.addWidget(self.wifi_connect_window)
                 self.stack.addWidget(self.energy_profile_window)
+                self.stack.addWidget(self.energy_profile_extra_window)
 
                 layout.addWidget(self.stack)

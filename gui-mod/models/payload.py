@@ -113,6 +113,22 @@ class PriceWindowPayload:
         barchart18: list[BarChartEntry]
         barchart12: list[BarChartEntry]
         barchart6: list[BarChartEntry]
+
+        pv_prod_72: list[float]
+        pv_prod_48: list[float]
+        pv_prod_24: list[float]
+        pv_prod_18: list[float]
+        pv_prod_12: list[float]
+        pv_prod_6: list[float]
+
+        consumption_72: list[float]
+        consumption_48: list[float]
+        consumption_24: list[float]
+        consumption_18: list[float]
+        consumption_12: list[float]
+        consumption_6: list[float]
+
+        eod_cost: float
         weather: WeatherPayload
         co2: CO2Payload
 
@@ -133,6 +149,20 @@ class PriceWindowPayload:
                         "barchart18",
                         "barchart12",
                         "barchart6",
+                        "pv_prod_72",
+                        "pv_prod_48",
+                        "pv_prod_24",
+                        "pv_prod_18",
+                        "pv_prod_12",
+                        "pv_prod_6",
+
+                        "consumption_72",
+                        "consumption_48",
+                        "consumption_24",
+                        "consumption_18",
+                        "consumption_12",
+                        "consumption_6",
+                        "eod_cost",
                         "weather",
                         "co2",
                 )
@@ -156,6 +186,44 @@ class PriceWindowPayload:
                         barchart18=cls._parse_chart_field(data["barchart18"]),
                         barchart12=cls._parse_chart_field(data["barchart12"]),
                         barchart6=cls._parse_chart_field(data["barchart6"]),
+                        pv_prod_72=cls._parse_float_series(
+                                data["pv_prod_72"]
+                        ),
+                        pv_prod_48=cls._parse_float_series(
+                                data["pv_prod_48"]
+                        ),
+                        pv_prod_24=cls._parse_float_series(
+                                data["pv_prod_24"]
+                        ),
+                        pv_prod_18=cls._parse_float_series(
+                                data["pv_prod_18"]
+                        ),
+                        pv_prod_12=cls._parse_float_series(
+                                data["pv_prod_12"]
+                        ),
+                        pv_prod_6=cls._parse_float_series(
+                                data["pv_prod_6"]
+                        ),
+
+                        consumption_72=cls._parse_float_series(
+                                data["consumption_72"]
+                        ),
+                        consumption_48=cls._parse_float_series(
+                                data["consumption_48"]
+                        ),
+                        consumption_24=cls._parse_float_series(
+                                data["consumption_24"]
+                        ),
+                        consumption_18=cls._parse_float_series(
+                                data["consumption_18"]
+                        ),
+                        consumption_12=cls._parse_float_series(
+                                data["consumption_12"]
+                        ),
+                        consumption_6=cls._parse_float_series(
+                                data["consumption_6"]
+                        ),
+                        eod_cost=float(data["eod_cost"]),
                         weather=WeatherPayload.from_dict(data["weather"]),
                         co2=CO2Payload.from_dict(data["co2"]),
                 )
@@ -173,6 +241,20 @@ class PriceWindowPayload:
                         "barchart18": [entry.to_raw() for entry in self.barchart18],
                         "barchart12": [entry.to_raw() for entry in self.barchart12],
                         "barchart6": [entry.to_raw() for entry in self.barchart6],
+                        "pv_prod_72": self.pv_prod_72,
+                        "pv_prod_48": self.pv_prod_48,
+                        "pv_prod_24": self.pv_prod_24,
+                        "pv_prod_18": self.pv_prod_18,
+                        "pv_prod_12": self.pv_prod_12,
+                        "pv_prod_6": self.pv_prod_6,
+
+                        "consumption_72": self.consumption_72,
+                        "consumption_48": self.consumption_48,
+                        "consumption_24": self.consumption_24,
+                        "consumption_18": self.consumption_18,
+                        "consumption_12": self.consumption_12,
+                        "consumption_6": self.consumption_6,
+                        "eod_cost": self.eod_cost,
                         "weather": self.weather.to_dict(),
                         "co2": self.co2.to_dict(),
                 }
@@ -226,6 +308,19 @@ class PriceWindowPayload:
 
                 return entries
 
+        @staticmethod
+        def _parse_float_series(raw_series: Any) -> list[float]:
+
+                if not isinstance(raw_series, list):
+                        raise TypeError(
+                                "Series fields must be lists."
+                        )
+
+                return [
+                        float(value)
+                        for value in raw_series
+                ]
+
         @classmethod
         def mock(cls) -> "PriceWindowPayload":
                 return cls.from_dict(
@@ -241,6 +336,20 @@ class PriceWindowPayload:
                                 "barchart18": cls._mock_chart(),
                                 "barchart12": cls._mock_chart(),
                                 "barchart6": cls._mock_chart(),
+                                "pv_prod_72": [0.0] * 288,
+                                "pv_prod_48": [0.0] * 192,
+                                "pv_prod_24": [0.0] * 96,
+                                "pv_prod_18": [0.0] * 72,
+                                "pv_prod_12": [0.0] * 48,
+                                "pv_prod_6": [0.0] * 24,
+
+                                "consumption_72": [0.0] * 288,
+                                "consumption_48": [0.0] * 192,
+                                "consumption_24": [0.0] * 96,
+                                "consumption_18": [0.0] * 72,
+                                "consumption_12": [0.0] * 48,
+                                "consumption_6": [0.0] * 24,
+                                "eod_cost": 2.347,
                                 "weather": {
                                         "curr": 35,
                                         "H": 37,
