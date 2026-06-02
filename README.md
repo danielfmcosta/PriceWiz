@@ -167,6 +167,7 @@ The `Calculation` block streams a comprehensive JSON object to the `GUI`. This p
   "consumption_18": ...,
   "consumption_12": ...,
   "consumption_6": ...,
+  "eod_cost": 0.315,
 }
 ```
 
@@ -192,6 +193,7 @@ Each request must include the following fields:
   "tariff_period": "tri-hourly",
   "contracted_power": "6.9 kVA",
   "local": "4250-320",
-  "pv": "400"
+  "pv": "400"m,
+  "injection_cost": 0.165,
 }
 ```
