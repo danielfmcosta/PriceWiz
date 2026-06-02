@@ -213,12 +213,20 @@ def compute_pv_series(weather_data, pv_power_w):
                         elif pv_power > pv_power_w:
                                 pv_power = pv_power_w
 
-                        pv_series.append(pv_power)
+                        pv_series.append(pv_power/4000)
 
                 pv_output = pv_output + pv_series
         return pv_output
                         
-                        
+def eod_cost(profile, pv, price, sell):
+        eod = 0
+        for i in range(96):
+                Con = max(0, profile[i]-pv[i])
+                Inj = max(0, pv[i]-profile[i])
+                eod = eod + Con * price[i] - Inj * sell
+        return eod
+                
+
 def profile_get(profile, contracted, people_cycle):
 
         import datetime
@@ -233,7 +241,7 @@ def profile_get(profile, contracted, people_cycle):
         def load_factor(n):
                 return a + b * (n ** alpha)
 
-        factor = 850 * contracted
+        factor = 0.85 * contracted 
 
         slices = [
                 (1, 0, 20),
@@ -374,6 +382,13 @@ def compute(request):
                         nxt_time = f"{(i//4)%24:02d}:{(i%4)*15:02d}"
                         break
 
+
+        # ==========================================
+        # EOD PRICE
+        # ==========================================
+        sell = request.get("injection_cost",0.165)
+        eod = round(eod_cost(profile_data[0:96],pv_output[0:96],price[0:96],sell),3)
+        
         # ==========================================
         # OUTPUT
         # ==========================================
@@ -396,18 +411,19 @@ def compute(request):
                 "barchart6": chart(idx, price, colors, 6),
                 "weather":{"curr":weather_data["air_temperature"][idx], "H":max(weather_data["air_temperature"]), "L":min(weather_data["air_temperature"]), "icon":weather_icon(weather_data["weather_code"][idx],weather_data["sunset"],now)},
                 "co2":{"index":intensity,"icon":CO2_icon(co2)},
-                "pv_prod_72":pv_output[0:3*96],
-                "pv_prod_48":pv_output[0:2*96],
-                "pv_prod_24":pv_output[0:96],
-                "pv_prod_18":pv_output[0:72],
-                "pv_prod_12":pv_output[0:48],
-                "pv_prod_6":pv_output[0:24],
-                "consumption_72": profile_data[0:3*96],
-                "consumption_48": profile_data[0:2*96],
-                "consumption_24": profile_data[0:96],
-                "consumption_18": profile_data[0:72],
-                "consumption_12": profile_data[0:48],
-                "consumption_6":  profile_data[0:24],
+                "pv_prod_72":pv_output[idx:idx + 3*96],
+                "pv_prod_48":pv_output[idx:idx + 2*96],
+                "pv_prod_24":pv_output[idx:idx + 96],
+                "pv_prod_18":pv_output[idx:idx + 72],
+                "pv_prod_12":pv_output[idx:idx + 48],
+                "pv_prod_6":pv_output[idx:idx + 24],
+                "consumption_72": profile_data[idx:idx + 3*96],
+                "consumption_48": profile_data[idx:idx + 2*96],
+                "consumption_24": profile_data[idx:idx + 96],
+                "consumption_18": profile_data[idx:idx + 72],
+                "consumption_12": profile_data[idx:idx + 48],
+                "consumption_6":  profile_data[idx:idx + 24],
+                "eod_cost": eod,
         }
 # =====================================================
 # SOCKET
