@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=PriceWiz GUI
+Exec=/bin/bash /home/pi/.pricewiz/bin/systemd-mod/init_gui.sh
+StartupNotify=false
+Terminal=false
+Comment=Graphical User Interface module

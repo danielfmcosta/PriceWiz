@@ -4,6 +4,7 @@ Description=Data forecast module timer
 [Timer]
 OnBootSec=1m
 OnUnitActiveSec=1m
+Unit=pricewiz_forecast.service
 
 [Install]
 WantedBy=timers.target
