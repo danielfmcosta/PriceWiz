@@ -340,14 +340,18 @@ class PriceWindowPayload:
                                 "pv_prod_48": [0.0] * 192,
                                 "pv_prod_24": [0.0] * 96,
                                 "pv_prod_18": [0.0] * 72,
-                                "pv_prod_12": [0.0] * 48,
+                                "pv_prod_12": [0, 0, 0.1, 0.3, 0.6, 0.9, 1.0, 0.8, 0.5, 0.2, 0, 0] * 4,
                                 "pv_prod_6": [0.0] * 24,
 
                                 "consumption_72": [0.0] * 288,
                                 "consumption_48": [0.0] * 192,
                                 "consumption_24": [0.0] * 96,
                                 "consumption_18": [0.0] * 72,
-                                "consumption_12": [0.0] * 48,
+                                "consumption_12": [
+                                        0.2, 0.25, 0.3, 0.35,
+                                        0.45, 0.6, 0.8, 1.0,
+                                        1.2, 1.4, 1.3, 1.1
+                                ] * 4,
                                 "consumption_6": [0.0] * 24,
                                 "eod_cost": 2.347,
                                 "weather": {

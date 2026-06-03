@@ -268,10 +268,40 @@ class GUIController(QObject):
                         self.current_payload.barchart24,
                 )
 
+                pv_map = {
+                        "6h": self.current_payload.pv_prod_6,
+                        "12h": self.current_payload.pv_prod_12,
+                        "18h": self.current_payload.pv_prod_18,
+                        "24h": self.current_payload.pv_prod_24,
+                        "48h": self.current_payload.pv_prod_48,
+                        "72h": self.current_payload.pv_prod_72,
+                }
+
+                pv_series = pv_map.get(
+                        self.current_forecast_range,
+                        self.current_payload.pv_prod_24,
+                )
+
+                consumption_map = {
+                        "6h": self.current_payload.consumption_6,
+                        "12h": self.current_payload.consumption_12,
+                        "18h": self.current_payload.consumption_18,
+                        "24h": self.current_payload.consumption_24,
+                        "48h": self.current_payload.consumption_48,
+                        "72h": self.current_payload.consumption_72,
+                }
+
+                consumption_series = consumption_map.get(
+                        self.current_forecast_range,
+                        self.current_payload.consumption_24,
+                )
+
                 self.time_series_window.update_chart(
                         bars=bars,
                         range_text=self.current_forecast_range,
                         ylim=self.current_payload.barchart_ylim,
+                        pv_series=pv_series,
+                        consumption_series=consumption_series,
                 )
 
                 if (

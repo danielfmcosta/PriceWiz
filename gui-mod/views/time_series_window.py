@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
         QHBoxLayout,
@@ -160,6 +160,8 @@ class ForecastBarChart(QWidget):
 
                 self._bars: list[BarChartEntry] = []
                 self._ylim: list[float] = [0.0, 1.0]
+                self._pv_series: list[float] = []
+                self._consumption_series: list[float] = []
                 self.setFixedSize(740, 320)
 
         def set_bars(self, bars: list[BarChartEntry]) -> None:
@@ -170,6 +172,23 @@ class ForecastBarChart(QWidget):
                 if len(ylim) == 2:
                         self._ylim = [float(ylim[0]), float(ylim[1])]
 
+                self.update()
+
+        def set_pv_series(self, pv_series: list[float]) -> None:
+                self._pv_series = [
+                        float(value)
+                        for value in pv_series
+                ]
+                self.update()
+
+        def set_consumption_series(
+                self,
+                consumption_series: list[float],
+        ) -> None:
+                self._consumption_series = [
+                        float(value)
+                        for value in consumption_series
+                ]
                 self.update()
 
         def paintEvent(self, event) -> None:
@@ -307,7 +326,129 @@ class ForecastBarChart(QWidget):
                                         6.0,
                                 )
 
+                self._draw_pv_line(
+                        painter=painter,
+                        left_margin=left_margin,
+                        right_margin=right_margin,
+                        top_margin=top_margin,
+                        chart_width=chart_width,
+                        chart_height=chart_height,
+                        base_y=base_y,
+                )
+
+                self._draw_consumption_line(
+                        painter=painter,
+                        left_margin=left_margin,
+                        right_margin=right_margin,
+                        top_margin=top_margin,
+                        chart_width=chart_width,
+                        chart_height=chart_height,
+                        base_y=base_y,
+                )
+
                 painter.end()
+
+        def _draw_pv_line(
+                self,
+                painter: QPainter,
+                left_margin: int,
+                right_margin: int,
+                top_margin: int,
+                chart_width: int,
+                chart_height: int,
+                base_y: float,
+        ) -> None:
+                if not self._pv_series:
+                        return
+
+                visible_values = self._pv_series[: self.BAR_COUNT]
+
+                if len(visible_values) < 2:
+                        return
+
+                max_pv = max(visible_values)
+
+                if max_pv <= 0:
+                        return
+
+                slot_width = chart_width / self.BAR_COUNT
+
+                points: list[QPointF] = []
+
+                for index, value in enumerate(visible_values):
+                        normalized = value / max_pv
+                        normalized = max(0.0, min(1.0, normalized))
+
+                        x = (
+                                left_margin
+                                + index * slot_width
+                                + slot_width / 2.0
+                        )
+                        y = base_y - chart_height * normalized
+
+                        points.append(QPointF(x, y))
+
+                pv_pen = QPen(QColor("#00bfff"))
+                pv_pen.setWidthF(3.0)
+                pv_pen.setCapStyle(Qt.RoundCap)
+                pv_pen.setJoinStyle(Qt.RoundJoin)
+
+                painter.setPen(pv_pen)
+                painter.setBrush(Qt.NoBrush)
+
+                for index in range(len(points) - 1):
+                        painter.drawLine(points[index], points[index + 1])
+
+        def _draw_consumption_line(
+                self,
+                painter: QPainter,
+                left_margin: int,
+                right_margin: int,
+                top_margin: int,
+                chart_width: int,
+                chart_height: int,
+                base_y: float,
+        ) -> None:
+                if not self._consumption_series:
+                        return
+
+                visible_values = self._consumption_series[: self.BAR_COUNT]
+
+                if len(visible_values) < 2:
+                        return
+
+                max_consumption = max(visible_values)
+
+                if max_consumption <= 0:
+                        return
+
+                slot_width = chart_width / self.BAR_COUNT
+
+                points: list[QPointF] = []
+
+                for index, value in enumerate(visible_values):
+                        normalized = value / max_consumption
+                        normalized = max(0.0, min(1.0, normalized))
+
+                        x = (
+                                left_margin
+                                + index * slot_width
+                                + slot_width / 2.0
+                        )
+                        y = base_y - chart_height * normalized
+
+                        points.append(QPointF(x, y))
+
+                consumption_pen = QPen(QColor("#c084fc"))
+                consumption_pen.setWidthF(3.0)
+                consumption_pen.setCapStyle(Qt.RoundCap)
+                consumption_pen.setJoinStyle(Qt.RoundJoin)
+
+                painter.setPen(consumption_pen)
+                painter.setBrush(Qt.NoBrush)
+
+                for index in range(len(points) - 1):
+                        painter.drawLine(points[index], points[index + 1])
 
         @staticmethod
         def _map_bar_color(color_name: str) -> str:
@@ -530,8 +671,23 @@ class TimeSeriesWindow(QWidget):
                 self.range_dropdown = RangeDropdown()
                 self.range_dropdown.setFixedWidth(96)
 
-                left_spacer = QWidget()
-                left_spacer.setFixedWidth(96)
+                self.unit_label = QLabel("€/kWh")
+                self.unit_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+                self.unit_label.setFont(QFont("Arial", 14))
+
+                unit_container = QWidget()
+                unit_container.setFixedWidth(96)
+                unit_container.setStyleSheet("background: transparent;")
+
+                unit_layout = QVBoxLayout()
+                unit_layout.setContentsMargins(18, 14, 0, 0)
+                unit_container.setLayout(unit_layout)
+
+                unit_layout.addWidget(self.unit_label)
+
+                left_spacer = unit_container
 
                 layout.addWidget(left_spacer)
 
@@ -600,9 +756,13 @@ class TimeSeriesWindow(QWidget):
                 bars: list[BarChartEntry],
                 range_text: str,
                 ylim: list[float],
+                pv_series: list[float] | None = None,
+                consumption_series: list[float] | None = None,
         ) -> None:
                 self.chart_widget.set_ylim(ylim)
                 self.chart_widget.set_bars(bars)
+                self.chart_widget.set_pv_series(pv_series or [])
+                self.chart_widget.set_consumption_series(consumption_series or [])
                 self.time_axis.set_bars(bars)
                 self.time_axis.set_range(range_text)
                 self._update_labels(range_text)
