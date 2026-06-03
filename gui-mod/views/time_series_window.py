@@ -162,6 +162,8 @@ class ForecastBarChart(QWidget):
                 self._ylim: list[float] = [0.0, 1.0]
                 self._pv_series: list[float] = []
                 self._consumption_series: list[float] = []
+                self._show_pv = True
+                self._show_consumption = True
                 self.setFixedSize(740, 320)
 
         def set_bars(self, bars: list[BarChartEntry]) -> None:
@@ -189,6 +191,14 @@ class ForecastBarChart(QWidget):
                         float(value)
                         for value in consumption_series
                 ]
+                self.update()
+
+        def set_show_pv(self, show: bool) -> None:
+                self._show_pv = show
+                self.update()
+
+        def set_show_consumption(self, show: bool) -> None:
+                self._show_consumption = show
                 self.update()
 
         def paintEvent(self, event) -> None:
@@ -326,25 +336,27 @@ class ForecastBarChart(QWidget):
                                         6.0,
                                 )
 
-                self._draw_pv_line(
-                        painter=painter,
-                        left_margin=left_margin,
-                        right_margin=right_margin,
-                        top_margin=top_margin,
-                        chart_width=chart_width,
-                        chart_height=chart_height,
-                        base_y=base_y,
-                )
+                if self._show_pv:
+                        self._draw_pv_line(
+                                painter=painter,
+                                left_margin=left_margin,
+                                right_margin=right_margin,
+                                top_margin=top_margin,
+                                chart_width=chart_width,
+                                chart_height=chart_height,
+                                base_y=base_y,
+                        )
 
-                self._draw_consumption_line(
-                        painter=painter,
-                        left_margin=left_margin,
-                        right_margin=right_margin,
-                        top_margin=top_margin,
-                        chart_width=chart_width,
-                        chart_height=chart_height,
-                        base_y=base_y,
-                )
+                if self._show_consumption:
+                        self._draw_consumption_line(
+                                painter=painter,
+                                left_margin=left_margin,
+                                right_margin=right_margin,
+                                top_margin=top_margin,
+                                chart_width=chart_width,
+                                chart_height=chart_height,
+                                base_y=base_y,
+                        )
 
                 painter.end()
 
@@ -713,6 +725,49 @@ class TimeSeriesWindow(QWidget):
                 self.prev_button = QPushButton("< PREV")
                 self.next_button = QPushButton("NEXT >")
 
+                self.pv_toggle_button = QPushButton("PV")
+                self.consumption_toggle_button = QPushButton("CONSUMPTION")
+
+                for button in [
+                        self.pv_toggle_button,
+                        self.consumption_toggle_button,
+                ]:
+                        button.setCheckable(True)
+                        button.setChecked(True)
+                        button.setCursor(Qt.PointingHandCursor)
+                        button.setFixedSize(100, 32)
+
+                        button.setStyleSheet(
+                                """
+                                QPushButton {
+                                        color: white;
+                                        background-color: #121212;
+                                        border: 1px solid #4a4a4a;
+                                        border-radius: 6px;
+                                        font-size: 12px;
+                                }
+
+                                QPushButton:checked {
+                                        background-color: #2b2b2b;
+                                        border: 1px solid #8a8a8a;
+                                }
+
+                                QPushButton:unchecked {
+                                        color: #777777;
+                                        background-color: transparent;
+                                        border: 1px solid #333333;
+                                }
+                                """
+                        )
+
+                self.pv_toggle_button.toggled.connect(
+                        self.chart_widget.set_show_pv
+                )
+
+                self.consumption_toggle_button.toggled.connect(
+                        self.chart_widget.set_show_consumption
+                )
+
                 button_style = """
                 QPushButton {
                         color: white;
@@ -743,7 +798,23 @@ class TimeSeriesWindow(QWidget):
                         self.prev_button,
                         alignment=Qt.AlignLeft | Qt.AlignBottom,
                 )
+
                 layout.addStretch()
+
+                layout.addWidget(
+                        self.pv_toggle_button,
+                        alignment=Qt.AlignVCenter,
+                )
+
+                layout.addSpacing(10)
+
+                layout.addWidget(
+                        self.consumption_toggle_button,
+                        alignment=Qt.AlignVCenter,
+                )
+
+                layout.addStretch()
+
                 layout.addWidget(
                         self.next_button,
                         alignment=Qt.AlignRight | Qt.AlignBottom,
