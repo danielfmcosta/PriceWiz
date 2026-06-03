@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, Signal, QTimer
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
+        QFrame,
         QHBoxLayout,
         QLabel,
-        QMenu,
         QPushButton,
         QVBoxLayout,
         QWidget,
@@ -58,57 +58,63 @@ class RangeDropdown(QWidget):
 
                 layout.addWidget(self.button)
 
-                self.menu = QMenu(self)
+                self.menu = QFrame(None)
+                self.menu.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+                self.menu.setFixedSize(112, 242)
                 self.menu.setStyleSheet(
                         """
-                        QMenu {
-                                background-color: #121212;
-                                color: white;
+                        QFrame {
+                                background-color: #050505;
                                 border: 1px solid #4a4a4a;
-                                padding: 4px 0px;
-                                font-size: 15px;
+                                padding-bottom: 1px;
                         }
-                        QMenu::item {
-                                padding: 8px 22px 8px 22px;
-                                background-color: transparent;
+                        QPushButton {
+                                color: white;
+                                background-color: #050505;
+                                border: none;
+                                font-size: 16px;
+                                text-align: center;
                         }
-                        QMenu::item:selected {
+                        QPushButton:hover {
                                 background-color: #2b2b2b;
+                        }
+                        QPushButton:pressed {
+                                background-color: #333333;
                         }
                         """
                 )
 
-                self.action_6h = self.menu.addAction("6h")
-                self.action_12h = self.menu.addAction("12h")
-                self.action_18h = self.menu.addAction("18h")
-                self.action_24h = self.menu.addAction("24h")
-                self.action_48h = self.menu.addAction("48h")
-                self.action_72h = self.menu.addAction("72h")
+                menu_layout = QVBoxLayout()
+                menu_layout.setContentsMargins(0, 0, 0, 0)
+                menu_layout.setSpacing(0)
+                self.menu.setLayout(menu_layout)
 
-                self.action_6h.triggered.connect(
-                        lambda: self.setCurrentText("6h")
-                )
-                self.action_12h.triggered.connect(
-                        lambda: self.setCurrentText("12h")
-                )
-                self.action_18h.triggered.connect(
-                        lambda: self.setCurrentText("18h")
-                )
-                self.action_24h.triggered.connect(
-                        lambda: self.setCurrentText("24h")
-                )
-                self.action_48h.triggered.connect(
-                        lambda: self.setCurrentText("48h")
-                )
-                self.action_72h.triggered.connect(
-                        lambda: self.setCurrentText("72h")
-                )
+                for text in ["6h", "12h", "18h", "24h", "48h", "72h"]:
+                        option_button = QPushButton(text)
+                        option_button.setFixedHeight(40)
+                        option_button.setCursor(Qt.PointingHandCursor)
+                        option_button.clicked.connect(
+                                lambda checked=False, value=text: self._select_value(value)
+                        )
+                        menu_layout.addWidget(option_button)
 
         def _show_menu(self) -> None:
+                if self.menu.isVisible():
+                        self.menu.hide()
+                        return
+
                 popup_pos = self.button.mapToGlobal(
                         QPoint(0, self.button.height() + 2)
                 )
-                self.menu.exec(popup_pos)
+
+                self.menu.move(popup_pos)
+                self.menu.show()
+                self.menu.raise_()
+                self.menu.activateWindow()
+
+        def _select_value(self, value: str) -> None:
+                self.setCurrentText(value)
+                self.menu.close()
 
         def currentText(self) -> str:
                 return self._current_text
@@ -149,8 +155,8 @@ class RangeDropdown(QWidget):
 
 
 class ForecastBarChart(QWidget):
-        LEFT_MARGIN = 64
-        RIGHT_MARGIN = 20
+        LEFT_MARGIN = 70
+        RIGHT_MARGIN = 36
         TOP_MARGIN = 14
         BOTTOM_MARGIN = 46
         BAR_COUNT = 24
@@ -164,7 +170,7 @@ class ForecastBarChart(QWidget):
                 self._consumption_series: list[float] = []
                 self._show_pv = True
                 self._show_consumption = True
-                self.setFixedSize(740, 320)
+                self.setFixedSize(754, 320)
 
         def set_bars(self, bars: list[BarChartEntry]) -> None:
                 self._bars = bars[: self.BAR_COUNT]
@@ -208,7 +214,7 @@ class ForecastBarChart(QWidget):
                 painter.setRenderHint(QPainter.Antialiasing)
 
                 left_margin = self.LEFT_MARGIN
-                right_margin = self.RIGHT_MARGIN
+                right_margin = self.RIGHT_MARGIN 
                 top_margin = self.TOP_MARGIN
                 bottom_margin = self.BOTTOM_MARGIN
 
@@ -234,6 +240,21 @@ class ForecastBarChart(QWidget):
 
                 value_range = max_value - min_value
 
+                kwh_values = []
+
+                kwh_values.extend(self._pv_series[: self.BAR_COUNT])
+                kwh_values.extend(self._consumption_series[: self.BAR_COUNT])
+
+                if kwh_values:
+                        kwh_min = min(kwh_values)
+                        kwh_max = max(kwh_values)
+                else:
+                        kwh_min = 0.0
+                        kwh_max = 1.0
+
+                if kwh_max <= kwh_min:
+                        kwh_max = kwh_min + 1.0
+
                 slot_count = self.BAR_COUNT
                 slot_width = chart_width / slot_count
                 bar_width = min(34.0, slot_width * 0.82)
@@ -243,18 +264,44 @@ class ForecastBarChart(QWidget):
                         left_margin
                         + (slot_width - bar_width) / 2.0
                 )
-                label_x = max(2, int(first_bar_x - 85))
+                last_bar_right = (
+                        first_bar_x
+                        + (slot_count - 1) * slot_width
+                        + bar_width
+                )
+                label_rect_width = 58
+                label_x = 2
 
                 label_pen = QPen(QColor("#d6d6d6"))
                 label_pen.setWidthF(1.0)
                 painter.setPen(label_pen)
-                painter.setFont(QFont("Arial", 15))
+                painter.setFont(QFont("Arial", 12))
 
-                baseline_y = int(base_y)
-                top_label_y = int(top_margin + 7)
+                top_label_rect = QRectF(
+                        label_x,
+                        top_margin - 12,
+                        label_rect_width,
+                        24,
+                )
 
-                painter.drawText(label_x, baseline_y, f"{min_value:.3f}")
-                painter.drawText(label_x, top_label_y, f"{max_value:.3f}")
+                bottom_label_rect = QRectF(
+                        label_x,
+                        base_y - 12,
+                        label_rect_width,
+                        24,
+                )
+
+                painter.drawText(
+                        top_label_rect,
+                        Qt.AlignHCenter | Qt.AlignVCenter,
+                        f"{max_value:.2f}",
+                )
+
+                painter.drawText(
+                        bottom_label_rect,
+                        Qt.AlignHCenter | Qt.AlignVCenter,
+                        f"{min_value:.2f}",
+                )
                 
                 dash_pen = QPen(QColor("#8a8a8a"))
                 dash_pen.setStyle(Qt.DashLine)
@@ -262,19 +309,78 @@ class ForecastBarChart(QWidget):
 
                 painter.setPen(dash_pen)
 
+                right_label_x = self.width() - 42
+
+                dash_start_x = left_margin + 8
+                dash_end_x = last_bar_right
+
+                painter.setPen(dash_pen)
+
                 painter.drawLine(
-                        left_margin,
+                        dash_start_x,
                         top_margin,
-                        self.width() - right_margin,
+                        dash_end_x,
                         top_margin,
                 )
 
                 painter.drawLine(
-                        left_margin,
+                        dash_start_x,
                         base_y,
-                        self.width() - right_margin,
+                        dash_end_x,
                         base_y,
                 )
+
+                right_label_x = self.width() - 42
+
+                visible_kwh_values = []
+
+                if self._show_pv:
+                        visible_kwh_values.extend(self._pv_series[: self.BAR_COUNT])
+
+                if self._show_consumption:
+                        visible_kwh_values.extend(self._consumption_series[: self.BAR_COUNT])
+
+                unique_guide_values = []
+
+                if visible_kwh_values:
+                        global_min = round(float(min(visible_kwh_values)), 2)
+                        global_max = round(float(max(visible_kwh_values)), 2)
+
+                        unique_guide_values.append(global_min)
+
+                        if global_max != global_min:
+                                unique_guide_values.append(global_max)
+
+                if visible_kwh_values:
+                        visible_kwh_min = min(visible_kwh_values)
+                        visible_kwh_max = max(visible_kwh_values)
+
+                        if visible_kwh_max <= visible_kwh_min:
+                                visible_kwh_max = visible_kwh_min + 1.0
+
+                        visible_kwh_range = visible_kwh_max
+
+                        painter.setFont(QFont("Arial", 12))
+
+                        for value in unique_guide_values:
+                                normalized = value / visible_kwh_range
+                                normalized = max(0.0, min(1.0, normalized))
+                                y = base_y - chart_height * normalized
+
+                                painter.setPen(dash_pen)
+                                painter.drawLine(
+                                        first_bar_x,
+                                        y,
+                                        last_bar_right,
+                                        y,
+                                )
+
+                                painter.setPen(QPen(QColor("#d6d6d6")))
+                                painter.drawText(
+                                        QRectF(right_label_x, y - 12, 52, 24),
+                                        Qt.AlignHCenter | Qt.AlignVCenter,
+                                        f"{value:.2f}",
+                                )
 
                 for index in range(slot_count):
                         x = (
@@ -400,8 +506,18 @@ class ForecastBarChart(QWidget):
 
                         points.append(QPointF(x, y))
 
+                glow_pen = QPen(QColor(0, 191, 255, 90))
+                glow_pen.setWidthF(8.0)
+                glow_pen.setCapStyle(Qt.RoundCap)
+                glow_pen.setJoinStyle(Qt.RoundJoin)
+
+                painter.setPen(glow_pen)
+
+                for index in range(len(points) - 1):
+                        painter.drawLine(points[index], points[index + 1])
+
                 pv_pen = QPen(QColor("#00bfff"))
-                pv_pen.setWidthF(3.0)
+                pv_pen.setWidthF(4.0)
                 pv_pen.setCapStyle(Qt.RoundCap)
                 pv_pen.setJoinStyle(Qt.RoundJoin)
 
@@ -451,8 +567,18 @@ class ForecastBarChart(QWidget):
 
                         points.append(QPointF(x, y))
 
-                consumption_pen = QPen(QColor("#c084fc"))
-                consumption_pen.setWidthF(3.0)
+                glow_pen = QPen(QColor(230, 241, 255, 60))
+                glow_pen.setWidthF(8.0)
+                glow_pen.setCapStyle(Qt.RoundCap)
+                glow_pen.setJoinStyle(Qt.RoundJoin)
+
+                painter.setPen(glow_pen)
+
+                for index in range(len(points) - 1):
+                        painter.drawLine(points[index], points[index + 1])
+
+                consumption_pen = QPen(QColor("#e6f1ff"))
+                consumption_pen.setWidthF(4.0)
                 consumption_pen.setCapStyle(Qt.RoundCap)
                 consumption_pen.setJoinStyle(Qt.RoundJoin)
 
@@ -480,7 +606,7 @@ class TimeAxisRow(QWidget):
 
                 self._bars: list[BarChartEntry] = []
                 self._range_text = "24h"
-                self.setFixedSize(740, 34)
+                self.setFixedSize(754, 34)
 
         def set_range(self, range_text: str) -> None:
                 self._range_text = range_text
@@ -631,7 +757,7 @@ class TimeSeriesWindow(QWidget):
                 self.setStyleSheet("background-color: black;")
 
                 main_layout = QVBoxLayout()
-                main_layout.setContentsMargins(16, 14, 16, 14)
+                main_layout.setContentsMargins(14, 14, 10, 14)
                 main_layout.setSpacing(0)
                 self.setLayout(main_layout)
 
@@ -643,7 +769,7 @@ class TimeSeriesWindow(QWidget):
                 self.chart_widget = ForecastBarChart()
                 main_layout.addWidget(
                         self.chart_widget,
-                        alignment=Qt.AlignHCenter,
+                        alignment=Qt.AlignLeft,
                 )
 
                 main_layout.addSpacing(-10)
@@ -651,21 +777,27 @@ class TimeSeriesWindow(QWidget):
                 self.time_axis = TimeAxisRow()
                 main_layout.addWidget(
                         self.time_axis,
-                        alignment=Qt.AlignHCenter,
+                        alignment=Qt.AlignLeft,
                 )
 
                 main_layout.addStretch(2)
                 main_layout.addLayout(self._build_bottom_row())
+                self._position_range_dropdown()
 
         def _build_top_bar(self) -> QHBoxLayout:
                 self.top_bar_widget = TopBar()
-
                 self.settings_button = self.top_bar_widget.settings_button
+
+                self.range_dropdown = RangeDropdown()
+                self.range_dropdown.setParent(self)
+                self.range_dropdown.setFixedWidth(96)
+                self.range_dropdown.setFixedSize(96, 34)
+                self.range_dropdown.show()
+                self.range_dropdown.raise_()
 
                 layout = QHBoxLayout()
                 layout.setContentsMargins(0, 0, 0, 0)
                 layout.setSpacing(0)
-
                 layout.addWidget(self.top_bar_widget)
 
                 return layout
@@ -680,9 +812,6 @@ class TimeSeriesWindow(QWidget):
                 )
                 self.title_label.setFont(QFont("Arial", 28))
 
-                self.range_dropdown = RangeDropdown()
-                self.range_dropdown.setFixedWidth(96)
-
                 self.unit_label = QLabel("€/kWh")
                 self.unit_label.setStyleSheet(
                         "color: white; background: transparent;"
@@ -690,29 +819,51 @@ class TimeSeriesWindow(QWidget):
                 self.unit_label.setFont(QFont("Arial", 14))
 
                 unit_container = QWidget()
-                unit_container.setFixedWidth(96)
+                unit_container.setFixedWidth(80)
                 unit_container.setStyleSheet("background: transparent;")
 
                 unit_layout = QVBoxLayout()
-                unit_layout.setContentsMargins(18, 14, 0, 0)
+                unit_layout.setContentsMargins(0, 34, 0, 0)
                 unit_container.setLayout(unit_layout)
 
                 unit_layout.addWidget(self.unit_label)
 
-                left_spacer = unit_container
+                right_unit_label = QLabel("kWh")
+                right_unit_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+                right_unit_label.setFont(QFont("Arial", 14))
 
-                layout.addWidget(left_spacer)
+                right_unit_container = QWidget()
+                right_unit_container.setFixedWidth(80)
+                right_unit_container.setStyleSheet("background: transparent;")
 
-                layout.addStretch()
+                right_unit_layout = QVBoxLayout()
+                right_unit_layout.setContentsMargins(0, 34, 18, 0)
+                right_unit_container.setLayout(right_unit_layout)
+
+                right_unit_layout.addWidget(
+                        right_unit_label,
+                        alignment=Qt.AlignRight,
+                )
+
+                layout.addWidget(
+                        unit_container,
+                        alignment=Qt.AlignLeft,
+                )
+
+                layout.addStretch(1)
+
                 layout.addWidget(
                         self.title_label,
                         alignment=Qt.AlignCenter,
                 )
-                layout.addStretch()
+
+                layout.addStretch(1)
 
                 layout.addWidget(
-                        self.range_dropdown,
-                        alignment=Qt.AlignRight | Qt.AlignVCenter,
+                        right_unit_container,
+                        alignment=Qt.AlignRight,
                 )
 
                 return layout
@@ -854,3 +1005,26 @@ class TimeSeriesWindow(QWidget):
         
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
+
+        def resizeEvent(self, event) -> None:
+                super().resizeEvent(event)
+                QTimer.singleShot(0, self._position_range_dropdown)
+
+        def _position_range_dropdown(self) -> None:
+                if not hasattr(self, "range_dropdown"):
+                        return
+
+                settings_pos = self.settings_button.mapTo(
+                        self,
+                        QPoint(0, 0),
+                )
+
+                x = settings_pos.x() - self.range_dropdown.width() - 12
+                y = settings_pos.y() + (
+                        self.settings_button.height()
+                        - self.range_dropdown.height()
+                ) // 2
+
+                self.range_dropdown.move(x, y)
+                self.range_dropdown.show()
+                self.range_dropdown.raise_()
