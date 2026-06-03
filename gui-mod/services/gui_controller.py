@@ -218,6 +218,10 @@ class GUIController(QObject):
                         icon_path=payload.co2.icon,
                 )
 
+                self.price_window.update_eod_cost(
+                        payload.eod_cost
+                )
+
                 self.price_window.update_timestamp(payload.timestamp)
 
                 self.time_series_window.update_timestamp(

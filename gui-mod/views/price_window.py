@@ -42,6 +42,7 @@ class PriceWindow(QWidget):
                 main_layout.addStretch()
 
                 self._build_price_move_overlay()
+                self._build_eod_overlay()
 
                 bottom_row = self._build_bottom_row()
                 main_layout.addLayout(bottom_row)
@@ -195,6 +196,27 @@ class PriceWindow(QWidget):
                 )
                 self.info_prefix_label.setWordWrap(True)
                 self.info_prefix_label.setText("Next price move")
+        
+        def _build_eod_overlay(self) -> None:
+                self.eod_label = QLabel(self)
+
+                self.eod_label.setStyleSheet(
+                        "color: white; background: transparent;"
+                )
+
+                self.eod_label.setFont(
+                        QFont("Arial", 16, QFont.Bold)
+                )
+
+                self.eod_label.setAlignment(
+                        Qt.AlignCenter
+                )
+
+                self.eod_label.setWordWrap(True)
+
+                self.eod_label.setText(
+                        "Estimated\nEOD Cost:\n0.00€"
+                )
 
         def _build_bottom_row(self) -> QHBoxLayout:
                 layout = QHBoxLayout()
@@ -331,6 +353,14 @@ class PriceWindow(QWidget):
 
                 self.info_prefix_label.setText(formatted)
 
+        def update_eod_cost(
+                self,
+                value: float,
+        ) -> None:
+                self.eod_label.setText(
+                        f"Estimated\nEOD Cost:\n{value:.2f}€"
+                )
+
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
         
@@ -367,5 +397,13 @@ class PriceWindow(QWidget):
                                 self.width() - 290,
                                 self.height() - 165,
                                 310,
+                                100,
+                        )
+                
+                if hasattr(self, "eod_label"):
+                        self.eod_label.setGeometry(
+                                10,
+                                self.height() - 160,
+                                220,
                                 100,
                         )
