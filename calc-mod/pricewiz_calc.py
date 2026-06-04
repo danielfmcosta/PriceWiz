@@ -297,11 +297,8 @@ def compute(request):
         weather_data = weather_get(weather,now)
         
         people_cycle = {
-                1: 0,  # 22:00–05:00 (everyone sleeping, low variation impact)
-                2: 2,  # 05:00–09:00 (morning routines)
-                3: 1,  # 09:00–13:00 (house partially empty)
-                4: 3,  # 13:00–18:00 (peak occupancy)
-                5: 1   # 18:00–22:00 (wind-down period)
+        i: int(request.get(f'people_cycle_{i}', 1))
+        for i in range(1, 6)
         }
         
         contracted = request.get("contracted_power")
@@ -382,11 +379,11 @@ def compute(request):
                         nxt_time = f"{(i//4)%24:02d}:{(i%4)*15:02d}"
                         break
 
-
         # ==========================================
         # EOD PRICE
         # ==========================================
         sell = request.get("injection_cost",0.165)
+        if sell == '': sell = 0.165 
         eod = round(eod_cost(profile_data[0:96],pv_output[0:96],price[0:96],sell),3)
         
         # ==========================================
