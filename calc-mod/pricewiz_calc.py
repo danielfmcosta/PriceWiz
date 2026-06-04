@@ -103,6 +103,17 @@ def chart(i, arr, c, h):
                 ])
 
         return out
+def compress(values):
+    """
+    Compress any vector into 24 averaged values.
+    """
+
+    step = max(1, len(values) // 24)
+
+    return [
+        sum(values[i:i + step]) / len(values[i:i + step])
+        for i in range(0, len(values), step)
+    ][:24]
 
 def merge_data(omie,forecast):
         inc=omie.get("+1") or [0] * 96
@@ -382,10 +393,8 @@ def compute(request):
         # ==========================================
         # EOD PRICE
         # ==========================================
-        sell = request.get("injection_cost",0.165)
-        if sell == '': sell = 0.165 
+        sell = float(request.get("injection_cost",0))
         eod = round(eod_cost(profile_data[0:96],pv_output[0:96],price[0:96],sell),3)
-        
         # ==========================================
         # OUTPUT
         # ==========================================
@@ -408,18 +417,20 @@ def compute(request):
                 "barchart6": chart(idx, price, colors, 6),
                 "weather":{"curr":weather_data["air_temperature"][idx], "H":max(weather_data["air_temperature"]), "L":min(weather_data["air_temperature"]), "icon":weather_icon(weather_data["weather_code"][idx],weather_data["sunset"],now)},
                 "co2":{"index":intensity,"icon":CO2_icon(co2)},
-                "pv_prod_72":pv_output[idx:idx + 3*96],
-                "pv_prod_48":pv_output[idx:idx + 2*96],
-                "pv_prod_24":pv_output[idx:idx + 96],
-                "pv_prod_18":pv_output[idx:idx + 72],
-                "pv_prod_12":pv_output[idx:idx + 48],
-                "pv_prod_6":pv_output[idx:idx + 24],
-                "consumption_72": profile_data[idx:idx + 3*96],
-                "consumption_48": profile_data[idx:idx + 2*96],
-                "consumption_24": profile_data[idx:idx + 96],
-                "consumption_18": profile_data[idx:idx + 72],
-                "consumption_12": profile_data[idx:idx + 48],
-                "consumption_6":  profile_data[idx:idx + 24],
+                
+                "pv_prod_72": compress(pv_output[idx:idx + 3*96]),
+                "pv_prod_48": compress(pv_output[idx:idx + 2*96]),
+                "pv_prod_24": compress(pv_output[idx:idx + 96]),
+                "pv_prod_18": compress(pv_output[idx:idx + 72]),
+                "pv_prod_12": compress(pv_output[idx:idx + 48]),
+                "pv_prod_6":  compress(pv_output[idx:idx + 24]),
+
+                "consumption_72": compress(profile_data[idx:idx + 3*96]),
+                "consumption_48": compress(profile_data[idx:idx + 2*96]),
+                "consumption_24": compress(profile_data[idx:idx + 96]),
+                "consumption_18": compress(profile_data[idx:idx + 72]),
+                "consumption_12": compress(profile_data[idx:idx + 48]),
+                "consumption_6":  compress(profile_data[idx:idx + 24]),
                 "eod_cost": eod,
         }
 # =====================================================
