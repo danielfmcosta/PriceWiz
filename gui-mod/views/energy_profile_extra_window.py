@@ -355,7 +355,9 @@ class EnergyProfileExtraWindow(QWidget):
 
         def get_extra_payload(self) -> dict:
                 return {
-                        "injection_cost": self.injection_cost_input.text().strip(),
+                        "injection_cost": (
+                                self.injection_cost_input.text().strip() or "0"
+                        ),
                         "people_cycle_1": self._get_people_value(
                                 self.people_22_05_dropdown,
                                 self.people_22_05_custom,
