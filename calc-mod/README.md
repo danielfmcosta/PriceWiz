@@ -1,449 +1,348 @@
 ````markdown
-Calculation Module
-=============================
+# PriceWiz Calculation Module
 
-Developer: Luis Fundevila
+**Developer:** Luis Fundevila
 
-OVERVIEW
------------------------------
+---
 
-PriceWiz is a modular energy pricing calculation engine built around ERSE tariff structures and OMIE market pricing.
+# OVERVIEW
 
-This module acts as the core computation layer responsible for:
+PriceWiz is a real-time backend energy pricing calculation engine designed around Portuguese ERSE tariff structures and OMIE market pricing.
 
-- Processing pricing requests received from the GUI
-- Applying ERSE tariff structures and tariff-state logic
-- Computing dynamic and fixed energy pricing
-- Building multi-day pricing vectors
-- Generating visualization-ready datasets
-- Providing weather and CO₂ metadata assets
-- Returning fully structured JSON responses through a UNIX socket API
+This module is the final computation layer of the PriceWiz ecosystem and acts as the communication and processing bridge between:
 
-The module is intentionally independent from:
+* DataFetch module
+* Forecast module
+* GUI module
 
-- GUI rendering
-- External data ingestion
-- Supplier management systems
+The engine receives processed datasets from external modules, applies tariff and pricing logic, computes energy costs and projections, and returns structured visualization-ready JSON responses to the GUI through a UNIX socket interface.
 
-It is designed for backend-first real-time operation.
+The module is intentionally:
 
-CURRENT DEVELOPMENT STATE
------------------------------
+* Stateless
+* Backend-first
+* GUI-independent
+* Modular
+* Real-time oriented
 
-Current implementation status:
+---
 
-- Core calculation engine is operational
-- UNIX socket communication layer is implemented
-- Multi-day computation model is active
-- GUI integration is external
-- Data ingestion is handled separately
-- Asset/icon system is integrated
-- Weather and CO₂ structures are implemented
-- Some placeholder/mock environmental data may still exist
-- Debug logging may still be present
+# SYSTEM ROLE
 
-SYSTEM ARCHITECTURE
------------------------------
+The calculation module is responsible for:
 
-The module operates as a stateless request/response computation service.
+* Receiving pricing requests from the GUI
+* Loading cached local datasets
+* Applying ERSE tariff scheduling logic
+* Computing indexed OMIE pricing
+* Computing fixed tariff pricing
+* Building multi-day pricing vectors
+* Estimating household consumption
+* Simulating photovoltaic production
+* Computing end-of-day energy costs
+* Generating chart-ready datasets
+* Providing environmental metadata
+* Returning structured JSON responses
 
-Architecture layers:
+This module does **not**:
 
-1. GUI Layer
-   Sends pricing requests over UNIX socket
+* Fetch external APIs directly
+* Render GUI components
+* Manage supplier systems
+* Handle remote data ingestion
 
-2. Calculation Engine
-   Processes tariff logic and price generation
+Those responsibilities belong to external modules.
 
-3. Data Layer
-   Loads:
-   - ERSE tariff structures
-   - OMIE market prices
-   - Forecast datasets
+---
 
-4. Visualization Output Layer
-   Generates:
-   - Chart datasets
-   - Color mappings
-   - Labels
-   - Weather metadata
-   - CO₂ metadata
+# ARCHITECTURE
 
-DATA SOURCES
------------------------------
+The engine operates as a stateless request/response UNIX socket service.
 
-The module loads local datasets from:
+## High-Level Architecture
+
+```text
++-------------------+
+|   GUI Module      |
++-------------------+
+          |
+          | UNIX Socket Request
+          v
++-------------------+
+| Calculation Layer |
++-------------------+
+          |
+          | Local Cached Data
+          v
++-------------------+
+| Data Sources      |
++-------------------+
+```
+
+---
+
+# MODULE INTERCONNECTIONS
+
+## DataFetch Module
+
+Responsible for:
+
+* Downloading OMIE datasets
+* Downloading ERSE structures
+* Downloading CO₂ datasets
+* Downloading weather datasets
+* Managing local cache updates
+
+The calculation module consumes these locally stored datasets.
+
+---
+
+## Forecast Module
+
+Responsible for:
+
+* Generating forward market estimations
+* Producing forecast pricing vectors
+* Extending future pricing continuity
+
+The calculation module merges forecast vectors into pricing computations.
+
+---
+
+## GUI Module
+
+Responsible for:
+
+* User interaction
+* Visualization rendering
+* Request generation
+* Displaying chart datasets
+* Rendering environmental assets
+
+The calculation module acts exclusively as the computation backend for the GUI.
+
+---
+
+# DATA STORAGE
+
+The module loads local cached datasets from:
 
 ```text
 ~/.pricewiz/
-````
+```
 
-Files:
+Typical datasets:
 
 ```text
 erse.data
 omie.data
 forecast.data
+weather.data
+profile.data
+co2.data
 ```
 
-Data responsibilities:
+All datasets are loaded locally at runtime.
 
-ERSE
+---
 
-* Tariff structures
-* Seasonal schedules
-* Daily tariff state vectors
+# PRICING ENGINE
 
-OMIE
+## Supported Tariff Modes
 
-* Dynamic spot pricing
+### Fixed Tariffs
 
-Forecast
+* Simple
+* Bi-hourly (daily cycle)
+* Bi-hourly (weekly cycle)
+* Tri-hourly (daily cycle)
+* Tri-hourly (weekly cycle)
 
-* Supplemental future pricing data
-* Missing OMIE compensation values
+Fixed tariffs use ERSE scheduling structures combined with GUI-provided prices.
 
-## TARIFF SYSTEM
+---
 
-Tariff selection is handled through:
+### Dynamic Tariffs
 
-```python
-tariff(tariff_type, tariff_period)
-```
+Indexed mode dynamically computes prices using:
 
-Supported tariffs:
+* OMIE market prices
+* Forecast vectors
+* Grid loss factors
+* Adequacy factors
+* Commercialization tariffs
+* Network access tariffs
+* VAT estimation
 
-| GUI Input                 | Internal Mapping  |
-| ------------------------- | ----------------- |
-| Indexed                   | DINAMICO          |
-| Bi-hourly (daily cycle)   | CICLO-DIARIO BI   |
-| Bi-hourly (weekly cycle)  | CICLO-SEMANAL BI  |
-| Tri-hourly (daily cycle)  | CICLO-DIARIO TRI  |
-| Tri-hourly (weekly cycle) | CICLO-SEMANAL TRI |
-| Simple                    | SIMPLE            |
+Dynamic pricing is computed in real time across multiple future days.
 
-## TARIFF STATE MAPPING
+---
 
-BI-HOURLY:
+# COMPUTATION FEATURES
 
-| State | Meaning |
-| ----- | ------- |
-| V     | Valley  |
-| NV    | Peak    |
+## Multi-Day Price Vectors
 
-TRI-HOURLY:
+The engine computes pricing vectors using:
 
-| State | Meaning  |
-| ----- | -------- |
-| V     | Valley   |
-| C     | Shoulder |
-| P     | Peak     |
+* 15-minute intervals
+* Up to 5 days of projection
+* Dynamic and static tariff support
 
-SIMPLE:
+---
 
-| State | Meaning     |
-| ----- | ----------- |
-| S     | Flat tariff |
+## Consumption Modeling
 
-## PRICING MODEL
+Consumption estimation is based on:
 
-Pricing is fully GUI-driven.
+* Contracted power
+* Household occupancy cycles
+* Profile scaling logic
+* Daily load distribution models
 
-The GUI supplies:
+---
 
-```text
-price1
-price2
-price3
-```
+## PV Production Simulation
 
-Mapping logic:
+Photovoltaic production is estimated using:
 
-SIMPLE
+* Solar irradiance forecasts
+* Ambient temperature forecasts
+* Temperature derating
+* Installed PV capacity
 
-* price1 → flat price
+---
 
-BI-HOURLY
+## End-of-Day Cost Estimation
 
-* price1 → Valley (V)
-* price2 → Peak (NV)
+The engine estimates daily cost using:
 
-TRI-HOURLY
+* Consumption profile
+* PV self-consumption
+* Grid injection compensation
+* Dynamic energy pricing
 
-* price1 → Valley (V)
-* price2 → Shoulder (C)
-* price3 → Peak (P)
+---
 
-Dynamic tariffs:
+# ENVIRONMENTAL INTEGRATION
 
-* Use OMIE market pricing directly
-* Missing future values can be compensated using forecast data
+## Weather Metadata
 
-## PRICE VECTOR GENERATION
+Integrated weather outputs include:
 
-Fixed tariffs:
+* Temperature
+* Weather conditions
+* Sunset-aware icons
+* Day/night icon switching
 
-* ERSE structures generate tariff-state vectors
-* User-provided prices are mapped onto those vectors
+---
 
-Dynamic tariffs:
+## CO₂ Metadata
 
-* OMIE and forecast datasets are merged
-* Pricing horizon spans multiple days
+Environmental outputs include:
 
-All prices are normalized to:
+* Carbon intensity indicators
+* CO₂ classification icons
 
-```text
-€/kWh
-```
+---
 
-## MULTI-DAY COMPUTATION MODEL
+# VISUALIZATION OUTPUTS
 
-The engine operates on:
+The engine generates GUI-ready visualization structures including:
 
-```text
-192 slots = 48 hours
-```
+* 6h pricing datasets
+* 12h pricing datasets
+* 18h pricing datasets
+* 24h pricing datasets
+* 48h pricing datasets
+* 72h pricing datasets
 
-Resolution:
+Additional outputs include:
 
-```text
-15-minute intervals
-```
+* Dynamic color mappings
+* Tariff transition indicators
+* Consumption vectors
+* PV generation vectors
+* Environmental metadata
 
-Benefits:
+---
 
-* Cross-midnight continuity
-* Stable chart rendering
-* Future price visualization
-* Multi-day forecasting support
+# SOCKET API
 
-## CHART GENERATION
+The module exposes a UNIX domain socket API.
 
-The engine generates chart-ready datasets for:
-
-```text
-barchart72
-barchart48
-barchart24
-barchart18
-barchart12
-barchart6
-```
-
-Each chart entry:
-
-```json
-[
-  "HH:MM",
-  "price",
-  "color"
-]
-```
-
-Charts are preformatted for direct GUI visualization.
-
-## COLOR SYSTEM
-
-STATIC TARIFF COLORS
-
-| State  | Color  |
-| ------ | ------ |
-| V      | green  |
-| NV     | red    |
-| C      | yellow |
-| P      | red    |
-| SIMPLE | blue   |
-
-DYNAMIC TARIFF COLORS
-
-Dynamic prices are normalized between minimum and maximum values:
-
-| Range | Color  |
-| ----- | ------ |
-| Low   | green  |
-| Mid   | yellow |
-| High  | red    |
-
-## NEXT PRICE CHANGE DETECTION
-
-The engine computes:
-
-* Upcoming tariff transition
-* Upcoming price increase
-* Upcoming price decrease
-
-Response example:
-
-```text
-Next price increase at 18:30
-```
-
-## WEATHER SYSTEM
-
-The module includes weather icon mapping support.
-
-Weather conditions are normalized into internal icon categories:
-
-| Condition Group | Icon          |
-| --------------- | ------------- |
-| CLEAR / SUNNY   | clear         |
-| PARTLY CLOUDY   | partly_cloudy |
-| OVERCAST        | mostly_cloudy |
-| RAIN / DRIZZLE  | showers       |
-| SNOW / FROST    | snow          |
-| THUNDERSTORM    | storms        |
-| WINDY / HAZY    | wind          |
-| FOG             | fog           |
-
-Icons support:
-
-* Day variants
-* Night variants
-
-Returned icon path example:
-
-```text
-PriceWiz/assets/weather/clear_day.png
-```
-
-## CO₂ SYSTEM
-
-The module includes CO₂ classification support.
-
-CO₂ intensity ranges:
-
-| CO₂ Value | Classification |
-| --------- | -------------- |
-| <150      | clean          |
-| <300      | mixed          |
-| ≥300      | dirty          |
-
-Associated assets:
-
-```text
-leaf.png
-mixed.png
-dirty.png
-```
-
-## SOCKET COMMUNICATION LAYER
-
-Communication uses UNIX domain sockets.
-
-Socket path:
+Default socket path:
 
 ```text
 ~/.pricewiz/socket.sock
 ```
 
-Behavior:
-
-* Stateless request/response model
-* JSON payload transport
-* Continuous operation loop
-* Per-request error isolation
-
-## REQUEST FORMAT
-
-Required request fields:
-
-```json
-{
-  "supplier": "...",
-  "tariff_type": "...",
-  "tariff_period": "...",
-  "contracted_power": "...",
-  "local": "...",
-  "pv": "...",
-  "price1": "..."
-}
-```
-
-Optional fields:
-
-```json
-{
-  "price2": "...",
-  "price3": "..."
-}
-```
-
-## OUTPUT STRUCTURE
-
-Response structure:
-
-```json
-{
-  "timestamp": "...",
-  "current_omie_price": "...",
-  "current_erse_color": "...",
-  "upcoming_sub_label": "...",
-  "barchart_ylim": [...],
-
-  "barchart72": [...],
-  "barchart48": [...],
-  "barchart24": [...],
-  "barchart18": [...],
-  "barchart12": [...],
-  "barchart6": [...],
-
-  "weather": {
-    "curr": "...",
-    "H": "...",
-    "L": "...",
-    "icon": "..."
-  },
-
-  "co2": {
-    "index": "...",
-    "icon": "..."
-  }
-}
-```
-
-## ASSET SYSTEM
-
-Assets are loaded relative to the module path:
+Communication model:
 
 ```text
-PriceWiz/assets/
+GUI -> JSON Request -> Calculation Engine -> JSON Response
 ```
 
-Supported asset groups:
+---
 
-```text
-weather/
-leaf.png
-mixed.png
-dirty.png
-```
+# REQUEST MODEL
 
-## DESIGN PRINCIPLES
+Typical request parameters include:
 
-The module is designed around:
+* Supplier
+* Tariff type
+* Tariff period
+* Contracted power
+* Energy pricing
+* PV capacity
+* Injection pricing
+* Household occupancy configuration
 
-* Backend-first architecture
-* GUI independence
-* Stateless computation
+---
+
+# RESPONSE MODEL
+
+Typical JSON responses include:
+
+* Current electricity price
+* Current tariff color
+* Upcoming tariff transitions
+* Chart datasets
+* Weather metadata
+* CO₂ metadata
+* PV production vectors
+* Consumption vectors
+* End-of-day cost estimation
+
+---
+
+# DESIGN PRINCIPLES
+
+The engine was designed around:
+
+* Stateless execution
+* Modular interoperability
 * Real-time responsiveness
-* Modular data ingestion
-* Visualization-ready outputs
-* Multi-day forecasting support
+* Backend isolation
+* Lightweight IPC communication
+* Extensible tariff structures
+* Forecast decoupling
+* GUI independence
 
-## IMPORTANT NOTES
+---
 
-This module does NOT handle:
+# CURRENT STATUS
 
-* GUI rendering
-* Data scraping
-* OMIE ingestion
-* Forecast acquisition
-* Persistent user storage
+Current implementation state:
 
-Its sole responsibility is deterministic computation and structured output generation.
+* Fully operational calculation engine
+* UNIX socket API implemented
+* Multi-day projections operational
+* Dynamic OMIE pricing operational
+* ERSE tariff engine operational
+* Consumption estimation operational
+* PV production simulation operational
+* Environmental metadata operational
+* Visualization dataset generation operational
 
-END OF FILE
+---
 
-```
-```
