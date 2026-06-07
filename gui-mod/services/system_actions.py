@@ -1,11 +1,16 @@
 import os
 import subprocess
+import time
 
 from models.app_state import AppState
 
 
 class SystemActions:
         MIN_BRIGHTNESS_RATIO = 0.3
+
+        KEYBOARD_DBUS_NAME = "sm.puri.OSK0"
+        KEYBOARD_DBUS_PATH = "/sm/puri/OSK0"
+        KEYBOARD_READY_TIMEOUT_S = 1.5
 
         def __init__(self, app_state: AppState) -> None:
                 self.app_state = app_state
@@ -198,8 +203,79 @@ class SystemActions:
                         print(f"Wi-Fi settings error: {exc}")
                         return False
                 
-        def open_keyboard(self) -> None:
-                subprocess.Popen(["squeekboard"])
+        def _keyboard_dbus_ready(self) -> bool:
+                # squeekboard owns sm.puri.OSK0 only once it is fully up; the
+                # DBus name lags the process by a few hundred ms after launch.
+                result = subprocess.run(
+                        [
+                                "gdbus", "call", "--session",
+                                "-d", "org.freedesktop.DBus",
+                                "-o", "/org/freedesktop/DBus",
+                                "-m", "org.freedesktop.DBus.NameHasOwner",
+                                self.KEYBOARD_DBUS_NAME,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                )
+
+                return "true" in result.stdout
+
+        def _ensure_keyboard_running(self) -> bool:
+                if self._keyboard_dbus_ready():
+                        return True
+
+                running = subprocess.run(
+                        ["pgrep", "-x", "squeekboard"],
+                        capture_output=True,
+                        check=False,
+                )
+
+                if running.returncode != 0:
+                        subprocess.Popen(["squeekboard"])
+
+                # Wait until the DBus name is owned, otherwise SetVisible races
+                # the launch and silently does nothing.
+                deadline = time.monotonic() + self.KEYBOARD_READY_TIMEOUT_S
+                while time.monotonic() < deadline:
+                        if self._keyboard_dbus_ready():
+                                return True
+                        time.sleep(0.1)
+
+                print(
+                        "⚠️ squeekboard did not register on D-Bus "
+                        f"({self.KEYBOARD_DBUS_NAME})"
+                )
+                return False
+
+        def _set_keyboard_visible(self, visible: bool) -> bool:
+                result = subprocess.run(
+                        [
+                                "gdbus", "call", "--session",
+                                "-d", self.KEYBOARD_DBUS_NAME,
+                                "-o", self.KEYBOARD_DBUS_PATH,
+                                "-m", f"{self.KEYBOARD_DBUS_NAME}.SetVisible",
+                                "true" if visible else "false",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                )
+
+                if result.returncode != 0:
+                        print(
+                                "⚠️ Keyboard SetVisible failed: "
+                                f"{result.stderr.strip()}"
+                        )
+                        return False
+
+                return True
+
+        def open_keyboard(self) -> bool:
+                if not self._ensure_keyboard_running():
+                        return False
+
+                return self._set_keyboard_visible(True)
 
         def connect_to_wifi(
                 self,
@@ -240,5 +316,5 @@ class SystemActions:
                                 "Wi-Fi error",
                         )
         
-        def close_keyboard(self) -> None:
-                subprocess.run(["pkill", "-kill", "squeekboard"])
+        def close_keyboard(self) -> bool:
+                return self._set_keyboard_visible(False)
