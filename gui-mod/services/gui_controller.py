@@ -240,6 +240,10 @@ class GUIController(QObject):
                         payload.timestamp
                 )
 
+                self.energy_profile_extra_window.update_timestamp(
+                        payload.timestamp
+                )
+
                 self.wifi_window.update_timestamp(
                         payload.timestamp
                 )

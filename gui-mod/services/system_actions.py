@@ -5,6 +5,10 @@ from models.app_state import AppState
 
 
 class SystemActions:
+        # Fraction of the panel's max backlight kept at 0% so the
+        # screen stays dimly visible instead of going fully dark.
+        MIN_BRIGHTNESS_RATIO = 0.3
+
         def __init__(self, app_state: AppState) -> None:
                 self.app_state = app_state
 
@@ -37,6 +41,9 @@ class SystemActions:
                 with open(path, "r") as f:
                         return int(f.read().strip())
 
+        def _brightness_floor(self, max_val: int) -> int:
+                return int(max_val * self.MIN_BRIGHTNESS_RATIO)
+
         def _write_int(self, path: str, value: int) -> None:
                 try:
                         with open(path, "w") as f:
@@ -60,7 +67,12 @@ class SystemActions:
                                 f"{self.backlight_path}/max_brightness"
                         )
 
-                        percent = int((current / max_val) * 100)
+                        floor = self._brightness_floor(max_val)
+                        span = max(1, max_val - floor)
+                        percent = int(
+                                ((current - floor) / span) * 100
+                        )
+                        percent = max(0, min(100, percent))
                         self.app_state.set_brightness(percent)
 
                         return percent
@@ -78,7 +90,10 @@ class SystemActions:
                         max_val = self._read_int(
                                 f"{self.backlight_path}/max_brightness"
                         )
-                        raw_value = int((value / 100) * max_val)
+                        floor = self._brightness_floor(max_val)
+                        raw_value = floor + int(
+                                (value / 100) * (max_val - floor)
+                        )
 
                         self._write_int(
                                 f"{self.backlight_path}/brightness",
