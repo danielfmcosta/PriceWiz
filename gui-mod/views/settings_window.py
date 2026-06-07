@@ -148,7 +148,6 @@ class SettingsWindow(QWidget):
                                 "Update failed.\nCheck network or repository.",
                         )
                         return
-
                 is_updated = "atualizado" in result.stdout.strip().lower()
                 if is_updated:
                         self.show_popup(
