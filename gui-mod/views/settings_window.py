@@ -133,7 +133,7 @@ class SettingsWindow(QWidget):
                 is_updated = "atualizado" in result.stdout.strip().lower()
                 print(result.stdout.strip().lower(), is_updated)
                 if not is_updated:
-                        sleep(2)
+                        time.sleep(2)
                         result = subprocess.run(
                                 ["reboot"],
                                 capture_output=True,
