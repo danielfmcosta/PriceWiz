@@ -123,6 +123,7 @@ class SettingsWindow(QWidget):
                 )
                 return button
 
+
         def _reboot_system(self) -> None:
                 subprocess.run(
                         ["reboot"],
