@@ -1,5 +1,6 @@
 ## PriceWiz Software Repository
 
+
 ### Communication Paradigm and Architectural Flow
 
 The PriceWiz architecture relies on local filesystem persistence for static-ish datasets and a dynamic socket-based protocol for the application state.
