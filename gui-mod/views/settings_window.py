@@ -156,7 +156,6 @@ class SettingsWindow(QWidget):
                                 "System already up to date.",
                         )
                         return
-
                 self.show_popup(
                         "System Update",
                         "Update installed.\nRebooting in 5 seconds...",
