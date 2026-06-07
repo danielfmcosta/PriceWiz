@@ -127,7 +127,10 @@ class SettingsWindow(QWidget):
                 return button
 
         def notify(self, title: str, text: str) -> None:
-                subprocess.Popen(["notify-send", title, text])
+                subprocess.run(
+                        ["notify-send", title, text],
+                        capture_output=True,text=True,check=False,
+                )
         def _update_sys(self) -> None:
                 self.notify(
                         "System Update",
