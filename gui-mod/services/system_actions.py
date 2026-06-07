@@ -199,7 +199,7 @@ class SystemActions:
                         return False
                 
         def open_keyboard(self) -> None:
-                subprocess.run(["squeekboard"], capture_output=False, text=False, check=False, shell=True)
+                subprocess.Popen(["squeekboard"])
 
         def connect_to_wifi(
                 self,
