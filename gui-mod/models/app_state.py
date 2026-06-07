@@ -9,7 +9,6 @@ class AppState:
         def toggle_audio_alerts(self) -> bool:
                 self.audio_alerts_enabled = not self.audio_alerts_enabled
                 return self.audio_alerts_enabled
-
         def is_audio_alerts_enabled(self) -> bool:
                 return self.audio_alerts_enabled
 
