@@ -29,6 +29,7 @@ class AppState:
                 except Exception:
                         return False
 
+
         def is_audio_alerts_enabled(self) -> bool:
                 return self.audio_alerts_enabled
 
