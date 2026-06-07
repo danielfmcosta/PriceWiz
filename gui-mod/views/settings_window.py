@@ -153,7 +153,7 @@ class SettingsWindow(QWidget):
                         return
 
                 is_updated = "atualizado" in result.stdout.strip().lower()
-                if already_updated:
+                if is_updated:
                         self.show_popup(
                                 "System Update",
                                 "System already up to date.",
