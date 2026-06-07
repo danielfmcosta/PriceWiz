@@ -126,15 +126,13 @@ class SettingsWindow(QWidget):
                 )
                 return button
 
-        def show_popup(self, title: str, text: str) -> None:
-                msg = QMessageBox(self)
-                msg.setWindowTitle(title)
-                msg.setText(text)
-                msg.setIcon(QMessageBox.Information)
-                msg.setStandardButtons(QMessageBox.Ok)
-                msg.setModal(False)
-                msg.show()
+        def notify(self, title: str, text: str) -> None:
+                subprocess.Popen(["notify-send", title, text])
         def _update_sys(self) -> None:
+                self.notify(
+                        "System Update",
+                        "Looking for updates ...",
+                )
                 result = subprocess.run(
                         ["git", "pull"],
                         capture_output=True,
@@ -143,19 +141,19 @@ class SettingsWindow(QWidget):
                         cwd="/home/pi/.pricewiz/bin/"
                 )                
                 if result.returncode != 0:
-                        self.show_popup(
+                        self.notify(
                                 "System Update",
                                 "Update failed.\nCheck network or repository.",
                         )
                         return
                 is_updated = "atualizado" in result.stdout.strip().lower()
                 if is_updated:
-                        self.show_popup(
+                        self.notify(
                                 "System Update",
                                 "System already up to date.",
                         )
                         return
-                self.show_popup(
+                self.notify(
                         "System Update",
                         "Update installed.\nRebooting in 5 seconds...",
                 )
