@@ -334,6 +334,22 @@ class EnergyProfileExtraWindow(QWidget):
                 input_box.setFixedHeight(30)
                 input_box.setPlaceholderText(placeholder)
 
+                original_focus_in = input_box.focusInEvent
+
+                def custom_focus_in(event):
+                        self.system_actions.open_keyboard()
+                        original_focus_in(event)
+
+                input_box.focusInEvent = custom_focus_in
+
+                original_focus_out = input_box.focusOutEvent
+
+                def custom_focus_out(event):
+                        self.system_actions.close_keyboard()
+                        original_focus_out(event)
+
+                input_box.focusOutEvent = custom_focus_out
+
                 input_box.setStyleSheet(
                         """
                         QLineEdit {
@@ -421,4 +437,5 @@ class EnergyProfileExtraWindow(QWidget):
 
         def hideEvent(self, event) -> None:
                 self.close_all_dropdowns()
+                self.system_actions.close_keyboard()
                 super().hideEvent(event)
