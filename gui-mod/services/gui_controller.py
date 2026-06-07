@@ -10,6 +10,7 @@ POSTAL_CODE_PATH = (
 )
 
 from PySide6.QtCore import QObject, QTimer
+from PySide6.QtWidgets import QMessageBox
 
 from config import (
         SOCKET_PATH,
@@ -93,6 +94,9 @@ class GUIController(QObject):
 
                 self.brightness_window.back_button.clicked.connect(
                         self._handle_back_to_settings
+                )
+                self.brightness_window.shutdown_button.clicked.connect(
+                        self._handle_shutdown
                 )
 
                 self.wifi_window.back_button.clicked.connect(
@@ -522,6 +526,18 @@ class GUIController(QObject):
                 self.main_window.stack.setCurrentWidget(
                         self.settings_window
                 )
+
+        def _handle_shutdown(self) -> None:
+                confirm = QMessageBox.question(
+                        self.brightness_window,
+                        "Shut Down",
+                        "Shut down the device now?",
+                        QMessageBox.Yes | QMessageBox.No,
+                        QMessageBox.No,
+                )
+
+                if confirm == QMessageBox.Yes:
+                        self.brightness_window.system_actions.shutdown_system()
 
         def shutdown(self) -> None:
                 self._stop_polling()

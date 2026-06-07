@@ -134,6 +134,16 @@ class BrightnessWindow(QWidget):
                         alignment=Qt.AlignHCenter,
                 )
 
+                main_layout.addSpacing(12)
+
+                self.shutdown_button = self._create_shutdown_button(
+                        "⏻ Shut Down"
+                )
+                main_layout.addWidget(
+                        self.shutdown_button,
+                        alignment=Qt.AlignHCenter,
+                )
+
                 main_layout.addStretch(3)
 
                 self._update_brightness_label()
@@ -171,6 +181,31 @@ class BrightnessWindow(QWidget):
                         }
                         QPushButton:pressed {
                                 background-color: #bdbdbd;
+                        }
+                        """
+                )
+                return button
+
+        def _create_shutdown_button(self, text: str) -> QPushButton:
+                button = QPushButton(text)
+                button.setCursor(Qt.PointingHandCursor)
+                button.setFixedSize(420, 48)
+                button.setStyleSheet(
+                        """
+                        QPushButton {
+                                background-color: #b03030;
+                                color: white;
+                                border: none;
+                                border-radius: 0px;
+                                font-size: 16px;
+                                font-weight: 500;
+                                text-align: center;
+                        }
+                        QPushButton:hover {
+                                background-color: #b03030;
+                        }
+                        QPushButton:pressed {
+                                background-color: #8a2424;
                         }
                         """
                 )

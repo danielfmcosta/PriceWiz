@@ -202,7 +202,24 @@ class SystemActions:
                 except Exception as exc:
                         print(f"Wi-Fi settings error: {exc}")
                         return False
-                
+
+        # ---------------- POWER ----------------
+
+        def shutdown_system(self) -> bool:
+                try:
+                        subprocess.run(
+                                ["systemctl", "poweroff"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
+
+                        return True
+
+                except Exception as exc:
+                        print(f"Shutdown error: {exc}")
+                        return False
+
         def _keyboard_dbus_ready(self) -> bool:
                 # squeekboard owns sm.puri.OSK0 only once it is fully up; the
                 # DBus name lags the process by a few hundred ms after launch.
