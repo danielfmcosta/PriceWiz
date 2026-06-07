@@ -257,7 +257,7 @@ class EnergyProfileWindow(QWidget):
 
                 self.submit_button = self._create_menu_button("Save")
                 self.back_button = self._create_menu_button("< PREV")
-                self.next_button = self._create_menu_button("NEXT >")
+                self.next_button = self._create_menu_button("LOAD SHAPING >")
 
                 self.submit_button.clicked.connect(self.close_all_dropdowns)
                 self.back_button.clicked.connect(self.close_all_dropdowns)
@@ -269,18 +269,14 @@ class EnergyProfileWindow(QWidget):
                 )
 
                 buttons_layout.addStretch()
-
                 buttons_layout.addWidget(self.submit_button)
-
                 buttons_layout.addStretch()
-
                 buttons_layout.addWidget(
                         self.next_button,
                         alignment=Qt.AlignRight,
                 )
 
                 main_layout.addLayout(buttons_layout)
-
                 self._update_price_fields_visibility()
 
         def _build_top_bar(self) -> QHBoxLayout:
@@ -793,12 +789,11 @@ class EnergyProfileWindow(QWidget):
                 button = QPushButton(text)
 
                 button.setCursor(Qt.PointingHandCursor)
-
                 is_nav_button = (
                         text == "< PREV"
                         or text == "NEXT >"
+                        or text == "LOAD SHAPING >"
                 )
-
                 if is_nav_button:
                         button.setFixedHeight(32)
 
