@@ -480,19 +480,12 @@ class GUIController(QObject):
                                 print("Saved energy profile is invalid.")
                                 return False
 
-                        self.energy_profile_window.load_energy_profile_payload(
-                                payload
-                        )
-
-                        self.energy_profile_extra_window.set_injection_cost(
-                                payload.get("injection_cost", "")
-                        )
-
+                        self.energy_profile_window.load_energy_profile_payload(payload)
+                        self.energy_profile_extra_window.load_extra_payload(payload)
                         print(
                                 f"Energy profile loaded from: "
                                 f"{self.ENERGY_PROFILE_PATH}"
                         )
-
                         return True
 
                 except (OSError, json.JSONDecodeError) as exc:

@@ -373,8 +373,6 @@ class EnergyProfileExtraWindow(QWidget):
                                 custom.setText(value)
                                 custom.show()
 
-        
-
 
         def get_extra_payload(self) -> dict:
                 return {
