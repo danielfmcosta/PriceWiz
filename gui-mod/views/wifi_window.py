@@ -152,7 +152,7 @@ class WifiWindow(QWidget):
                 else:
                         self.ssid_label.setText("Not connected")
 
-                self.top_bar_widget.wifi_icon.refresh_status()
+                self.top_bar_widget.wifi_icon.refresh_status(wifi_enabled)
 
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)

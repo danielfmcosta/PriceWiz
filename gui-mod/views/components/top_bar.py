@@ -23,34 +23,9 @@ class WifiIcon(QWidget):
 
                 self.refresh_status()
 
-        def refresh_status(self) -> None:
-                self.wifi_connected = self._is_wifi_connected()
+        def refresh_status(self, status) -> None:
+                self.wifi_connected = status
                 self.update()
-
-        def _is_wifi_connected(self) -> bool:
-                try:
-                        result = subprocess.run(
-                                [
-                                        "nmcli",
-                                        "-t",
-                                        "-f",
-                                        "active,ssid",
-                                        "dev",
-                                        "wifi",
-                                ],
-                                capture_output=True,
-                                text=True,
-                                check=False,
-                        )
-
-                        for line in result.stdout.splitlines():
-                                if line.startswith("yes:"):
-                                        return True
-
-                        return False
-
-                except Exception:
-                        return False
 
         def paintEvent(self, event) -> None:
                 painter = QPainter(self)

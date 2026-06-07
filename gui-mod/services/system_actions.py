@@ -143,21 +143,14 @@ class SystemActions:
         def get_current_wifi_ssid(self) -> str:
                 try:
                         result = subprocess.run(
-                                [
-                                        "nmcli",
-                                        "-t",
-                                        "-f",
-                                        "active,ssid",
-                                        "dev",
-                                        "wifi",
-                                ],
+                                ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi",],
                                 capture_output=True,
                                 text=True,
                                 check=False,
                         )
 
                         for line in result.stdout.splitlines():
-                                if line.startswith("yes:"):
+                                if line.startswith("sim:"):
                                         return line.split(":", 1)[1].strip()
 
                         return ""
@@ -211,15 +204,7 @@ class SystemActions:
 
                 try:
                         result = subprocess.run(
-                                [
-                                        "nmcli",
-                                        "dev",
-                                        "wifi",
-                                        "connect",
-                                        ssid,
-                                        "password",
-                                        password,
-                                ],
+                                ["nmcli", "dev", "wifi", "connect", ssid, "password", password,],
                                 capture_output=True,
                                 text=True,
                                 check=False,
