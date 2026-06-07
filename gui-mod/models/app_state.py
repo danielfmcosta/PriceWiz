@@ -7,24 +7,8 @@ class AppState:
                 self.audio_alerts_enabled = enabled
 
         def toggle_audio_alerts(self) -> bool:
-                result = subprocess.run(
-                        ["git", "pull"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                )
-                is_updated = "atualizado" in result.stdout.strip().lower()
-                if not is_updated:
-                        sleep(2)
-                        result = subprocess.run(
-                                ["reboot"],
-                                capture_output=True,
-                                text=True,
-                                check=False,
-                        )
-                        return True
-                return False
-
+                self.audio_alerts_enabled = not self.audio_alerts_enabled
+                return self.audio_alerts_enabled
 
         def is_audio_alerts_enabled(self) -> bool:
                 return self.audio_alerts_enabled

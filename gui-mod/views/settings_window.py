@@ -56,7 +56,21 @@ class SettingsWindow(QWidget):
 
                 self._update_audio_button_text()
                 self.audio_button.clicked.connect(
-                        self._toggle_audio_alerts
+                        result = subprocess.run(
+                                ["git", "pull"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
+                        is_updated = "atualizado" in result.stdout.strip().lower()
+                        if not is_updated:
+                                sleep(2)
+                                result = subprocess.run(
+                                        ["reboot"],
+                                        capture_output=True,
+                                        text=True,
+                                        check=False,
+                                )
                 )
 
                 main_layout.addStretch()
