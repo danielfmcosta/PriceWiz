@@ -284,12 +284,13 @@ def profile_get(profile, contracted, people_cycle):
                                 v * factor * scale
                                 for v in prof_day[start:end]
                         ]
-
+                
                         prof.extend(cycle_values)
 
                         total_energy += sum(cycle_values)
 
-        iva = 0.06 if total_energy < 400000 else 0.23
+
+        iva = 0.06 if total_energy < 200000 else 0.23
 
         return prof, iva
 # =====================================================
