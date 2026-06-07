@@ -123,6 +123,13 @@ class SettingsWindow(QWidget):
                 )
                 return button
 
+        def _reboot_system(self) -> None:
+                subprocess.run(
+                        ["reboot"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                )
         def _update_sys(self) -> None:
                 result = subprocess.run(
                         ["git", "pull"],
@@ -131,16 +138,19 @@ class SettingsWindow(QWidget):
                         check=False,
                 )
                 is_updated = "atualizado" in result.stdout.strip().lower()
-                print(result.stdout.strip().lower(), is_updated)
-                if not is_updated:
-                        time.sleep(2)
-                        result = subprocess.run(
-                                ["reboot"],
-                                capture_output=True,
-                                text=True,
-                                check=False,
+                if is_updated:
+                        QMessageBox.information(
+                                self,
+                                "System Update",
+                                "System already updated.",
                         )
-                        print(result.stdout.strip().lower())
+                        return      
+                QMessageBox.information(
+                        self,
+                        "System Update",
+                        "Update installed.\nRebooting in 5 seconds...",
+                )
+                QTimer.singleShot(5000, self._reboot_system,)
 
         def _update_audio_button_text(self) -> None:
                 self.audio_button.setText("Check for Updates")
