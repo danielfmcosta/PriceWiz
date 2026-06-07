@@ -244,13 +244,9 @@ def profile_get(profile, contracted, people_cycle):
 
         now = datetime.datetime.now()
 
-        # parâmetros fixos do modelo
-        a = 0.3
-        alpha = 0.8
-        b = 1 - a
-
-        def load_factor(n):
-                return a + b * (n ** alpha)
+        baseload = 0.10 # Standby Fraction
+        active_fraction = 1 - baseload 
+        n_typical = 1.0 # Baseline Household Size
 
         factor = 0.85 * contracted 
 
@@ -281,7 +277,8 @@ def profile_get(profile, contracted, people_cycle):
                         cycle_key = 1 if idx == 6 else idx
 
                         n_people = people_cycle.get(cycle_key, 0)
-                        scale = load_factor(n_people)
+
+                        scale = baseload + (active_fraction * (n_people / n_typical))
 
                         cycle_values = [
                                 v * factor * scale
