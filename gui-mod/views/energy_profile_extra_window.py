@@ -353,6 +353,29 @@ class EnergyProfileExtraWindow(QWidget):
 
                 return input_box
 
+        def load_extra_payload(self, payload: dict) -> None:
+                self.set_injection_cost(payload.get("injection_cost", ""))
+                mapping = [
+                          ("people_cycle_1", self.people_22_05_dropdown, self.people_22_05_custom),
+                          ("people_cycle_2", self.people_05_09_dropdown, self.people_05_09_custom),
+                          ("people_cycle_3", self.people_09_13_dropdown, self.people_09_13_custom),
+                          ("people_cycle_4", self.people_13_18_dropdown, self.people_13_18_custom),
+                          ("people_cycle_5", self.people_18_22_dropdown, self.people_18_22_custom),
+                ]
+                for key, dropdown, custom in mapping:
+                        value = str(payload.get(key, "")).strip()
+                        if value in self.PEOPLE_OPTIONS:
+                                dropdown.setCurrentText(value)
+                                custom.clear()
+                                custom.hide()
+                        elif value:
+                                dropdown.setCurrentText("Custom")
+                                custom.setText(value)
+                                custom.show()
+
+        
+
+
         def get_extra_payload(self) -> dict:
                 return {
                         "injection_cost": (
