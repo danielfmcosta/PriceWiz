@@ -130,7 +130,6 @@ class SystemActions:
 
                 except Exception:
                         return False
-
         def toggle_wifi(self) -> bool:
                 enabled = self.is_wifi_enabled()
 
