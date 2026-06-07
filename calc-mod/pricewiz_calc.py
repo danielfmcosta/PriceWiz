@@ -234,7 +234,7 @@ def eod_cost(profile, pv, price, sell):
         for i in range(96):
                 Con = max(0, profile[i]-pv[i])
                 Inj = max(0, pv[i]-profile[i])
-                eod = (eod + Con * price[i] - Inj * sell) / 7.5
+                eod = (eod + Con * price[i] - Inj * sell) / 3
         return eod
                 
 
