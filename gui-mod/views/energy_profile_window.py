@@ -770,6 +770,14 @@ class EnergyProfileWindow(QWidget):
                 for dropdown in dropdowns:
                         dropdown.close_popup()
 
+        def mousePressEvent(self, event) -> None:
+                # Tapping outside the inputs drops focus, and the line edit's
+                # focusOut handler hides the keyboard.
+                focused_widget = self.focusWidget()
+                if isinstance(focused_widget, QLineEdit):
+                        focused_widget.clearFocus()
+                super().mousePressEvent(event)
+
         def hideEvent(self, event) -> None:
                 self.close_all_dropdowns()
                 self.close_virtual_keyboard()
