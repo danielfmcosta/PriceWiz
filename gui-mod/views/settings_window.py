@@ -10,7 +10,7 @@ from PySide6.QtWidgets import (
 
 from views.components.top_bar import TopBar
 from services.system_actions import SystemActions
-import subprocess
+import subprocess, time
 
 
 class SettingsWindow(QWidget):
