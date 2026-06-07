@@ -2,6 +2,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
+from PySide6.QtCore import QProcess
 from PySide6.QtWidgets import (
         QWidget,
         QVBoxLayout,
@@ -125,36 +126,50 @@ class SettingsWindow(QWidget):
                 )
                 return button
 
-
-        def _reboot_system(self) -> None:
-                subprocess.run(
-                        ["reboot"],
-                        capture_output=True,
-                        text=True,
-                        check=False,
-                )
+        def show_popup(self, title: str, text: str) -> None:
+                msg = QMessageBox(self)
+                msg.setWindowTitle(title)
+                msg.setText(text)
+                msg.setIcon(QMessageBox.Information)
+                msg.setStandardButtons(QMessageBox.Ok)
+                msg.setModal(False)
+                msg.show()
         def _update_sys(self) -> None:
+                self.show_popup(
+                        "System Update",
+                        "Checking for updates...",
+                )
                 result = subprocess.run(
                         ["git", "pull"],
                         capture_output=True,
                         text=True,
                         check=False,
-                )
-                is_updated = "atualizado" in result.stdout.strip().lower()
-                if is_updated:
-                        QMessageBox.information(
-                                self,
+                )                
+                if result.returncode != 0:
+                        self.show_popup(
                                 "System Update",
-                                "System already updated.",
+                                "Update failed.\nCheck network or repository.",
                         )
-                        return      
-                QMessageBox.information(
-                        self,
+                        return
+
+                is_updated = "atualizado" in result.stdout.strip().lower()
+                if already_updated:
+                        self.show_popup(
+                                "System Update",
+                                "System already up to date.",
+                        )
+                        return
+
+                self.show_popup(
                         "System Update",
                         "Update installed.\nRebooting in 5 seconds...",
                 )
-                QTimer.singleShot(5000, self._reboot_system,)
-
+                subprocess.run(
+                        "git pull && sync && reboot",
+                        shell=True,
+                        check=False,
+                )
+                
         def _update_audio_button_text(self) -> None:
                 self.audio_button.setText("Check for Updates and Reboot")
 
