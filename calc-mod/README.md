@@ -1,4 +1,3 @@
-````markdown
 # PriceWiz Calculation Module
 
 **Developer:** Luis Fundevila
@@ -343,6 +342,3 @@ Current implementation state:
 * PV production simulation operational
 * Environmental metadata operational
 * Visualization dataset generation operational
-
----
-
