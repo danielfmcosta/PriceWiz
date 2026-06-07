@@ -5,8 +5,6 @@ from models.app_state import AppState
 
 
 class SystemActions:
-        # Fraction of the panel's max backlight kept at 0% so the
-        # screen stays dimly visible instead of going fully dark.
         MIN_BRIGHTNESS_RATIO = 0.3
 
         def __init__(self, app_state: AppState) -> None:
@@ -201,14 +199,7 @@ class SystemActions:
                         return False
                 
         def open_keyboard(self) -> None:
-                try:
-                        subprocess.Popen(
-                                ["squeekboard"],
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                        )
-                except Exception:
-                        pass
+                subprocess.run(["squeekboard"], capture_output=False, text=False, check=False, shell=True)
 
         def connect_to_wifi(
                 self,
@@ -250,12 +241,4 @@ class SystemActions:
                         )
         
         def close_keyboard(self) -> None:
-                try:
-                        subprocess.run(
-                                ["pkill", "squeekboard"],
-                                capture_output=True,
-                                text=True,
-                                check=False,
-                        )
-                except Exception:
-                        pass
+                subprocess.run(["pkill", "-kill", "squeekboard"], capture_output=False, text=False, check=False, shell=True)

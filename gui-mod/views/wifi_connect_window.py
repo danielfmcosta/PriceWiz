@@ -140,55 +140,32 @@ class WifiConnectWindow(QWidget):
                 )
 
         def eventFilter(self, obj, event) -> bool:
-                if obj in (
-                        self.ssid_input,
-                        self.password_input,
-                ):
+                if obj in (self.ssid_input, self.password_input,):
                         if event.type() == event.Type.FocusIn:
                                 self._open_keyboard()
-
                 return super().eventFilter(obj, event)
         
         def _open_keyboard(self) -> None:
-                print("OPEN KEYBOARD CALLED")
                 self.system_actions.open_keyboard()
 
         def _handle_connect(self) -> None:
                 ssid = self.ssid_input.text().strip()
                 password = self.password_input.text().strip()
-
                 if not ssid:
-                        self.status_label.setText(
-                                "Insert Wi-Fi name"
-                        )
+                        self.status_label.setText("Insert Wi-Fi name")
                         return
-
-                success, message = (
-                        self.system_actions.connect_to_wifi(
-                                ssid,
-                                password,
-                        )
-                )
-
+                success, message = (self.system_actions.connect_to_wifi(ssid, password,))
                 self.status_label.setText(message)
         
         def mousePressEvent(self, event) -> None:
+                print(f"yep you touched me ({event.position().toPoint()})")
                 clicked_widget = self.childAt(event.position().toPoint())
-
-                if clicked_widget not in (
-                        self.ssid_input,
-                        self.password_input,
-                ):
+                if clicked_widget not in (self.ssid_input, self.password_input,):
+                        print("yep you did T_T")
                         focused_widget = self.focusWidget()
-
-                        if focused_widget in (
-                                self.ssid_input,
-                                self.password_input,
-                        ):
+                        if focused_widget in (self.ssid_input, self.password_input,):
                                 focused_widget.clearFocus()
-
                         self.system_actions.close_keyboard()
-
                 super().mousePressEvent(event)
 
         def update_timestamp(self, timestamp: str) -> None:
