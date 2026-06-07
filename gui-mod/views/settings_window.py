@@ -143,10 +143,7 @@ class SettingsWindow(QWidget):
                         print(result.stdout.strip().lower())
 
         def _update_audio_button_text(self) -> None:
-                if self.system_actions.is_audio_alerts_enabled():
-                        self.audio_button.setText("Audio Alerts: ON")
-                else:
-                        self.audio_button.setText("Audio Alerts: OFF")
+                self.audio_button.setText("Check for Updates")
 
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
