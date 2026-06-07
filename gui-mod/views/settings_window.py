@@ -56,21 +56,7 @@ class SettingsWindow(QWidget):
 
                 self._update_audio_button_text()
                 self.audio_button.clicked.connect(
-                        result = subprocess.run(
-                                ["git", "pull"],
-                                capture_output=True,
-                                text=True,
-                                check=False,
-                        )
-                        is_updated = "atualizado" in result.stdout.strip().lower()
-                        if not is_updated:
-                                sleep(2)
-                                result = subprocess.run(
-                                        ["reboot"],
-                                        capture_output=True,
-                                        text=True,
-                                        check=False,
-                                )
+                        self._update_sys
                 )
 
                 main_layout.addStretch()
@@ -136,9 +122,22 @@ class SettingsWindow(QWidget):
                 )
                 return button
 
-        def _toggle_audio_alerts(self) -> None:
-                self.system_actions.toggle_audio_alerts()
-                self._update_audio_button_text()
+        def _update_sys(self) -> None:
+                result = subprocess.run(
+                        ["git", "pull"],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                )
+                is_updated = "atualizado" in result.stdout.strip().lower()
+                if not is_updated:
+                        sleep(2)
+                        result = subprocess.run(
+                                ["reboot"],
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                        )
 
         def _update_audio_button_text(self) -> None:
                 if self.system_actions.is_audio_alerts_enabled():
