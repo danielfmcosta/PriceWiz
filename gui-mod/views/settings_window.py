@@ -128,7 +128,7 @@ class SettingsWindow(QWidget):
 
         def notify(self, title: str, text: str) -> None:
                 subprocess.run(
-                        ["notify-send", title, text],
+                        ["notify-send", title, text, "-t", "5000"],
                         capture_output=True,text=True,check=False,
                 )
         def _update_sys(self) -> None:
