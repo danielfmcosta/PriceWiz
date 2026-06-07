@@ -150,8 +150,9 @@ class WifiConnectWindow(QWidget):
         
         def _open_keyboard(self) -> None:
                 if not self._keyboard_open:
-                        self.system_actions.open_keyboard()
-                        self._keyboard_open = True        
+                        # Track the real outcome so a failed open retries on the
+                        # next focus instead of being latched "open".
+                        self._keyboard_open = self.system_actions.open_keyboard()
 
         def _handle_connect(self) -> None:
                 ssid = self.ssid_input.text().strip()

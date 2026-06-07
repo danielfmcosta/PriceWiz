@@ -235,7 +235,7 @@ def eod_cost(profile, pv, price, sell):
                 Con = max(0, profile[i]-pv[i])
                 Inj = max(0, pv[i]-profile[i])
                 eod = eod + Con * price[i] - Inj * sell
-        return eod
+        return eod / 3
                 
 
 def profile_get(profile, contracted, people_cycle):

@@ -1,6 +1,5 @@
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
-import subprocess
 from PySide6.QtWidgets import (
         QWidget,
         QVBoxLayout,
@@ -226,7 +225,6 @@ class EnergyProfileWindow(QWidget):
                 super().__init__()
 
                 self.system_actions = system_actions
-                self.keyboard_process = None
 
                 self.setMinimumSize(320, 240)
                 self.setObjectName("energyProfileWindow")
@@ -638,18 +636,10 @@ class EnergyProfileWindow(QWidget):
                 )
         
         def open_virtual_keyboard(self):
-                if self.keyboard_process is None:
-                        try:
-                                self.keyboard_process = subprocess.Popen(
-                                        ["squeekboard"]
-                                )
-                        except FileNotFoundError:
-                                pass
+                self.system_actions.open_keyboard()
 
         def close_virtual_keyboard(self):
-                if self.keyboard_process:
-                        self.keyboard_process.terminate()
-                        self.keyboard_process = None
+                self.system_actions.close_keyboard()
 
         def _create_text_input(self, placeholder: str) -> QLineEdit:
                 input_box = QLineEdit()
@@ -779,6 +769,14 @@ class EnergyProfileWindow(QWidget):
 
                 for dropdown in dropdowns:
                         dropdown.close_popup()
+
+        def mousePressEvent(self, event) -> None:
+                # Tapping outside the inputs drops focus, and the line edit's
+                # focusOut handler hides the keyboard.
+                focused_widget = self.focusWidget()
+                if isinstance(focused_widget, QLineEdit):
+                        focused_widget.clearFocus()
+                super().mousePressEvent(event)
 
         def hideEvent(self, event) -> None:
                 self.close_all_dropdowns()
