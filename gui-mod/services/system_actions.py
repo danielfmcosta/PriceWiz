@@ -241,4 +241,4 @@ class SystemActions:
                         )
         
         def close_keyboard(self) -> None:
-                subprocess.run(["pkill", "-kill", "squeekboard"], capture_output=False, text=False, check=False, shell=True)
+                subprocess.run(["pkill", "-kill", "squeekboard"])

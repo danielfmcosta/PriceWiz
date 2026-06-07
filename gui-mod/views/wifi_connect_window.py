@@ -8,7 +8,8 @@ from PySide6.QtWidgets import (
         QPushButton,
         QLineEdit,
 )
-
+from PySide6.QtCore import QEvent
+from PySide6.QtCore import QTimer
 from views.components.top_bar import TopBar
 from services.system_actions import SystemActions
 
@@ -18,11 +19,10 @@ class WifiConnectWindow(QWidget):
                 super().__init__()
 
                 self.system_actions = system_actions
-
                 self.setMinimumSize(800, 480)
                 self.setObjectName("wifiConnectWindow")
-
                 self._setup_ui()
+                self._keyboard_open = False
 
         def _setup_ui(self) -> None:
                 self.setStyleSheet("background-color: black;")
@@ -58,6 +58,9 @@ class WifiConnectWindow(QWidget):
 
                 self._style_input(self.ssid_input)
                 self._style_input(self.password_input)
+
+                self.ssid_input.setFocusPolicy(Qt.StrongFocus)
+                self.password_input.setFocusPolicy(Qt.StrongFocus)
 
                 main_layout.addWidget(self.ssid_input)
                 main_layout.addWidget(self.password_input)
@@ -141,12 +144,14 @@ class WifiConnectWindow(QWidget):
 
         def eventFilter(self, obj, event) -> bool:
                 if obj in (self.ssid_input, self.password_input,):
-                        if event.type() == event.Type.FocusIn:
-                                self._open_keyboard()
+                        if event.type() == QEvent.FocusIn:
+                                QTimer.singleShot(50, self._open_keyboard)
                 return super().eventFilter(obj, event)
         
         def _open_keyboard(self) -> None:
-                self.system_actions.open_keyboard()
+                if not self._keyboard_open:
+                        self.system_actions.open_keyboard()
+                        self._keyboard_open = True        
 
         def _handle_connect(self) -> None:
                 ssid = self.ssid_input.text().strip()
@@ -158,15 +163,12 @@ class WifiConnectWindow(QWidget):
                 self.status_label.setText(message)
         
         def mousePressEvent(self, event) -> None:
-                print(f"yep you touched me ({event.position().toPoint()})")
-                clicked_widget = self.childAt(event.position().toPoint())
-                if clicked_widget not in (self.ssid_input, self.password_input,):
-                        print("yep you did T_T")
-                        focused_widget = self.focusWidget()
-                        if focused_widget in (self.ssid_input, self.password_input,):
-                                focused_widget.clearFocus()
+                focused_widget = self.focusWidget()
+                if focused_widget in (self.ssid_input, self.password_input):
+                        focused_widget.clearFocus()
                         self.system_actions.close_keyboard()
+                        self._keyboard_open = False
                 super().mousePressEvent(event)
-
+                
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
