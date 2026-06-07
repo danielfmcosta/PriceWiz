@@ -257,7 +257,7 @@ class EnergyProfileWindow(QWidget):
 
                 self.submit_button = self._create_menu_button("Save")
                 self.back_button = self._create_menu_button("< PREV")
-                self.next_button = self._create_menu_button("NEXT >")
+                self.next_button = self._create_menu_button("LOAD SHAPING >")
 
                 self.submit_button.clicked.connect(self.close_all_dropdowns)
                 self.back_button.clicked.connect(self.close_all_dropdowns)
