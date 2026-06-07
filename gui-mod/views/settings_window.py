@@ -171,7 +171,7 @@ class SettingsWindow(QWidget):
                 )
                 
         def _update_audio_button_text(self) -> None:
-                self.audio_button.setText("Check for Updates and Reboot")
+                self.audio_button.setText("Check for Updates")
 
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
