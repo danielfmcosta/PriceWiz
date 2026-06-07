@@ -134,9 +134,21 @@ class BrightnessWindow(QWidget):
                         alignment=Qt.AlignHCenter,
                 )
 
+                self.shutdown_btn = self._create_menu_button(
+                        "Shutting Down"
+                )
+                main_layout.addWidget(
+                        self.shutdown_btn,
+                        alignment=Qt.AlignHCenter,
+                )
+                self.shutdown_btn.clicked.connect(self._on_shutdown_clicked)
+
                 main_layout.addStretch(3)
 
                 self._update_brightness_label()
+
+        def _on_shutdown_clicked(self) -> None:
+                subprocess.run(["sync", "&&", "poweroff"], check=False, shell=True)
 
         def _build_top_bar(self) -> QHBoxLayout:
                 self.top_bar_widget = TopBar(
