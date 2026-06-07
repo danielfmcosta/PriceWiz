@@ -130,6 +130,7 @@ class SettingsWindow(QWidget):
                         check=False,
                 )
                 is_updated = "atualizado" in result.stdout.strip().lower()
+                print(result.stdout.strip().lower(), is_updated)
                 if not is_updated:
                         sleep(2)
                         result = subprocess.run(
@@ -138,6 +139,7 @@ class SettingsWindow(QWidget):
                                 text=True,
                                 check=False,
                         )
+                        print(result.stdout.strip().lower())
 
         def _update_audio_button_text(self) -> None:
                 if self.system_actions.is_audio_alerts_enabled():
