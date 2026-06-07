@@ -135,10 +135,6 @@ class SettingsWindow(QWidget):
                 msg.setModal(False)
                 msg.show()
         def _update_sys(self) -> None:
-                self.show_popup(
-                        "System Update",
-                        "Checking for updates...",
-                )
                 result = subprocess.run(
                         ["git", "pull"],
                         capture_output=True,
@@ -171,7 +167,7 @@ class SettingsWindow(QWidget):
                 )
                 
         def _update_audio_button_text(self) -> None:
-                self.audio_button.setText("Check for Updates")
+                self.audio_button.setText("Check for Updates and Reboot")
 
         def update_timestamp(self, timestamp: str) -> None:
                 self.top_bar_widget.set_timestamp(timestamp)
