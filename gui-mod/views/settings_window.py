@@ -140,7 +140,7 @@ class SettingsWindow(QWidget):
                         capture_output=True,
                         text=True,
                         check=False,
-                        cwd="/home/pi.pricewiz/bin/"
+                        cwd="/home/pi/.pricewiz/bin/"
                 )                
                 if result.returncode != 0:
                         self.show_popup(
@@ -165,7 +165,7 @@ class SettingsWindow(QWidget):
                         "git pull && sync && reboot",
                         shell=True,
                         check=False,
-                        cwd="/home/pi.pricewiz/bin/"
+                        cwd="/home/pi/.pricewiz/bin/"
                 )
                 
         def _update_audio_button_text(self) -> None:
