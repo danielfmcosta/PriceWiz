@@ -148,7 +148,7 @@ class BrightnessWindow(QWidget):
                 self._update_brightness_label()
 
         def _on_shutdown_clicked(self) -> None:
-                subprocess.run(["sync", "&&", "poweroff"], check=False, shell=True)
+                subprocess.run("sync && poweroff", shell=True, check=False)
 
         def _build_top_bar(self) -> QHBoxLayout:
                 self.top_bar_widget = TopBar(
