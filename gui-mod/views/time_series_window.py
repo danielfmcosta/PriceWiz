@@ -828,7 +828,7 @@ class TimeSeriesWindow(QWidget):
 
                 unit_layout.addWidget(self.unit_label)
 
-                right_unit_label = QLabel("kW")
+                right_unit_label = QLabel("kWh")
                 right_unit_label.setStyleSheet(
                         "color: white; background: transparent;"
                 )
