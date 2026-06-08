@@ -888,28 +888,51 @@ class TimeSeriesWindow(QWidget):
                         button.setCursor(Qt.PointingHandCursor)
                         button.setFixedSize(100, 32)
 
-                        button.setStyleSheet(
-                                """
-                                QPushButton {
-                                        color: white;
-                                        background-color: #121212;
-                                        border: 1px solid #4a4a4a;
-                                        border-radius: 6px;
-                                        font-size: 12px;
-                                }
+                self.pv_toggle_button.setStyleSheet(
+                        """
+                        QPushButton {
+                                color: white;
+                                background-color: #121212;
+                                border: 1px solid #4a4a4a;
+                                border-radius: 6px;
+                                font-size: 12px;
+                        }
 
-                                QPushButton:checked {
-                                        background-color: #2b2b2b;
-                                        border: 1px solid #8a8a8a;
-                                }
+                        QPushButton:checked {
+                                background-color: #7583FF;
+                                border: 1px solid #8a8a8a;
+                        }
 
-                                QPushButton:unchecked {
-                                        color: #777777;
-                                        background-color: transparent;
-                                        border: 1px solid #333333;
-                                }
-                                """
-                        )
+                        QPushButton:unchecked {
+                                color: #777777;
+                                background-color: transparent;
+                                border: 1px solid #333333;
+                        }
+                        """
+                )
+                self.consumption_toggle_button.setStyleSheet(
+                        """
+                        QPushButton {
+                                color: white;
+                                background-color: #121212;
+                                border: 1px solid #4a4a4a;
+                                border-radius: 6px;
+                                font-size: 12px;
+                        }
+
+                        QPushButton:checked {
+                                background-color: #2b2b2b;
+                                border: 1px solid #8a8a8a;
+                        }
+
+                        QPushButton:unchecked {
+                                color: #777777;
+                                background-color: transparent;
+                                border: 1px solid #333333;
+                        }
+                        """
+                )
+
 
                 self.pv_toggle_button.toggled.connect(
                         self.chart_widget.set_show_pv
